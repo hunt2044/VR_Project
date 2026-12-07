@@ -21,6 +21,8 @@
 /[Bb]uilds/
 /[Ll]ogs/
 /[Uu]ser[Ss]ettings/
+/[Aa]rtifacts/
+/[Tt]est[Rr]esults/
 *.log
 
 # By default unity supports Blender asset imports, *.blend1 blender files do not need to be commited to version control.
@@ -41,6 +43,7 @@
 /[Aa]ssets/Plugins/Editor/JetBrains*
 # Jetbrains Rider personal-layer settings
 *.DotSettings.user
+.idea/
 
 # Visual Studio cache directory
 .vs/
@@ -84,6 +87,19 @@ mono_crash.*
 *.unitypackage
 *.unitypackage.meta
 *.app
+*_BurstDebugInformation_DoNotShip/
+
+# Credentials and machine-specific environment files
+*.keystore
+*.jks
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# OS metadata
+.DS_Store
+Thumbs.db
 
 # Crashlytics generated file
 crashlytics-build.properties

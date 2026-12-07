@@ -25,6 +25,7 @@
 # Unity JSON files
 *.asmdef                unity-json
 *.asmref                unity-json
+*.gltf                  unity-json
 *.index                 unity-json
 *.inputactions          unity-json
 *.shadergraph           unity-json
@@ -70,9 +71,8 @@
 Assets/Plugins/**           linguist-generated
 Packages/packages-lock.json linguist-generated
 
-# Unity LFS
+# Git LFS for imported binary assets. Keep Unity scenes, prefabs and .meta files as text.
 *.cubemap               lfs
-*.unitypackage          lfs
 
 # 3D models
 *.3dm                   lfs
@@ -85,6 +85,7 @@ Packages/packages-lock.json linguist-generated
 *.dxf                   lfs
 *.FBX                   lfs
 *.fbx                   lfs
+*.glb                   lfs
 *.jas                   lfs
 *.lws                   lfs
 *.lxo                   lfs
@@ -100,6 +101,7 @@ Packages/packages-lock.json linguist-generated
 # Audio
 *.aif                   lfs
 *.aiff                  lfs
+*.flac                  lfs
 *.it                    lfs
 *.mod                   lfs
 *.mp3                   lfs
@@ -117,16 +119,20 @@ Packages/packages-lock.json linguist-generated
 *.mpeg                  lfs
 *.mpg                   lfs
 *.ogv                   lfs
+*.webm                  lfs
 *.wmv                   lfs
 
 # Images
 *.bmp                   lfs
+*.dds                   lfs
 *.exr                   lfs
 *.gif                   lfs
 *.hdr                   lfs
 *.iff                   lfs
 *.jpeg                  lfs
 *.jpg                   lfs
+*.ktx                   lfs
+*.ktx2                  lfs
 *.pict                  lfs
 *.png                   lfs
 *.psd                   lfs
@@ -153,7 +159,6 @@ Packages/packages-lock.json linguist-generated
 *.ttf                   lfs
 
 # Executable/Installer
-*.apk                   lfs
 *.exe                   lfs
 
 # Documents
