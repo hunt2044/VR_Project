@@ -18,12 +18,13 @@ namespace Bai25.Interaction
         [SerializeField] private CrosshairHUD hud;
         [SerializeField] private float interactDistance = 2.5f;
         [SerializeField] private float holdDistance = 1.15f;
-        [SerializeField] private float snapRadius = 0.42f;
+        [SerializeField] private float snapRadius = 0.14f;
         [SerializeField] private Transform tableSurfaceTransform;
 
         private InteractableObject _hovered;
         private InteractableObject _heldObject;
         private Collider[] _heldColliders;
+        private float _feedbackUntil;
 
         public void Configure(Transform cam, LabBenchController bench, CrosshairHUD crosshairHud, Transform tableSurface)
         {
@@ -74,7 +75,7 @@ namespace Bai25.Interaction
                 }
             }
 
-            if (hud != null)
+            if (hud != null && Time.unscaledTime >= _feedbackUntil)
             {
                 hud.SetPrompt(_hovered != null ? _hovered.PromptText : string.Empty);
             }
@@ -99,16 +100,9 @@ namespace Bai25.Interaction
             leftDown = Input.GetMouseButtonDown(0);
 #endif
 
-            if (ePressed)
+            if (ePressed && _hovered != null)
             {
-                if (_hovered != null)
-                {
-                    ExecutePrimaryUse(_hovered);
-                }
-                else if (hud != null && hud.IsGuideOpen)
-                {
-                    hud.SetGuideVisible(false);
-                }
+                ExecutePrimaryUse(_hovered);
             }
 
             // Chỉ cho phép nhấc vật khi chuột đã khóa (sau click đầu vào WebGL)
@@ -126,29 +120,25 @@ namespace Bai25.Interaction
                     labBench?.ToggleSwitch();
                     break;
                 case LabDeviceKind.Battery:
-                    BatteryItem battery = target.GetComponent<BatteryItem>();
-                    if (battery != null && labBench != null)
+                    if (labBench != null && !labBench.TrySelectBattery(target, out string feedback))
                     {
-                        labBench.SelectBattery(battery, target.HomePosition, target.HomeRotation);
+                        ShowFeedback(feedback);
                     }
-                    break;
-                case LabDeviceKind.Blackboard:
-                    hud?.ToggleGuide();
                     break;
             }
         }
 
         private void BeginHold(InteractableObject target)
         {
+            if (labBench != null && !labBench.TryTakeEquipment(target))
+            {
+                ShowFeedback("Mở công tắc K trước khi di chuyển dụng cụ.");
+                return;
+            }
+
             _heldObject = target;
             _hovered = null;
             target.SetHighlighted(false);
-
-            if (target.DeviceKind == LabDeviceKind.Battery && labBench != null)
-            {
-                BatteryItem bat = target.GetComponent<BatteryItem>();
-                labBench.ClearActiveBatteryIfMatches(bat);
-            }
 
             _heldColliders = target.GetComponentsInChildren<Collider>();
             for (int i = 0; i < _heldColliders.Length; i++)
@@ -158,7 +148,7 @@ namespace Bai25.Interaction
 
             if (hud != null)
             {
-                hud.SetPrompt("Thả chuột trái để đặt xuống bàn hoặc gắn vào bảng mạch");
+                hud.SetPrompt("Ngắm vào vị trí lắp và thả chuột trái.");
             }
         }
 
@@ -201,26 +191,23 @@ namespace Bai25.Interaction
                 _heldColliders = null;
             }
 
-            // 1. Kiểm tra snap vào ô tương ứng trên bảng mạch
             if (labBench != null)
             {
-                Transform snapSlot = labBench.GetSnapSlot(obj.DeviceKind);
-                if (snapSlot != null && Vector3.Distance(obj.transform.position, snapSlot.position) <= snapRadius)
+                Ray aim = new Ray(cameraTransform.position, cameraTransform.forward);
+                if (labBench.TryPlaceEquipment(obj, aim, interactDistance, snapRadius, out string feedback))
                 {
-                    if (obj.DeviceKind == LabDeviceKind.Battery)
-                    {
-                        BatteryItem bat = obj.GetComponent<BatteryItem>();
-                        labBench.SelectBattery(bat, obj.HomePosition, obj.HomeRotation);
-                    }
-                    else
-                    {
-                        obj.transform.SetPositionAndRotation(snapSlot.position, snapSlot.rotation);
-                    }
+                    return;
+                }
+
+                if (feedback != null)
+                {
+                    obj.ReturnHome();
+                    ShowFeedback(feedback);
                     return;
                 }
             }
 
-            // 2. Thả xuống mặt bàn tại vị trí hiện tại nếu phía dưới là mặt bàn; nếu ngoài bàn thì về chỗ cũ
+            // Place loose equipment on the tabletop or return it to its staging position.
             Vector3 rayOrigin = obj.transform.position + Vector3.up * 0.25f;
             if (Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit hit, 2.5f) &&
                 tableSurfaceTransform != null &&
@@ -235,6 +222,12 @@ namespace Bai25.Interaction
             {
                 obj.ReturnHome();
             }
+        }
+
+        private void ShowFeedback(string message)
+        {
+            _feedbackUntil = Time.unscaledTime + 2f;
+            hud?.SetPrompt(message);
         }
     }
 }

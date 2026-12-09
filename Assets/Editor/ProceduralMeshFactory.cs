@@ -91,6 +91,79 @@ namespace Bai25.Editor
             }
         }
 
+        internal static Mesh CreateMeterHousing(out Vector3 panelCenter, out Quaternion panelRotation)
+        {
+            const string name = "Mesh_MeterBody";
+            const float front = -0.052f;
+            const float back = 0.080f;
+            const float frontTop = 0.038f;
+            const float backTop = 0.105f;
+
+            var vertices = new List<Vector3>(96);
+            var shellIndices = new List<int>(84);
+            var baseIndices = new List<int>(84);
+
+            AddEnclosure(shellIndices, 0.108f, front, back, 0.011f, 0.022f, frontTop, backTop);
+            AddEnclosure(baseIndices, 0.112f, -0.105f, 0.080f, 0.014f, 0.006f, 0.024f, 0.024f);
+
+            float tilt = Mathf.Atan2(back - front, backTop - frontTop) * Mathf.Rad2Deg;
+            panelRotation = Quaternion.Euler(tilt, 0f, 0f);
+            panelCenter = new Vector3(0f, (frontTop + backTop) * 0.5f, (front + back) * 0.5f) +
+                panelRotation * Vector3.back * 0.002f;
+
+            Mesh mesh = new Mesh { name = name, subMeshCount = 2 };
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(shellIndices, 0);
+            mesh.SetTriangles(baseIndices, 1);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return SaveMeshAsset(name, mesh);
+
+            void AddEnclosure(List<int> indices, float halfWidth, float frontZ, float backZ,
+                float corner, float bottom, float frontHeight, float backHeight)
+            {
+                var outline = new[]
+                {
+                    new Vector2(-halfWidth + corner, frontZ), new Vector2(halfWidth - corner, frontZ),
+                    new Vector2(halfWidth, frontZ + corner), new Vector2(halfWidth, backZ - corner),
+                    new Vector2(halfWidth - corner, backZ), new Vector2(-halfWidth + corner, backZ),
+                    new Vector2(-halfWidth, backZ - corner), new Vector2(-halfWidth, frontZ + corner)
+                };
+
+                var topFace = new Vector3[outline.Length];
+                var bottomFace = new Vector3[outline.Length];
+                for (int i = 0; i < outline.Length; i++)
+                {
+                    Vector2 point = outline[i];
+                    float fraction = Mathf.InverseLerp(frontZ, backZ, point.y);
+                    topFace[i] = new Vector3(point.x, Mathf.Lerp(frontHeight, backHeight, fraction), point.y);
+                    bottomFace[i] = new Vector3(point.x, bottom, point.y);
+                }
+
+                for (int i = 0; i < outline.Length; i++)
+                {
+                    int next = (i + 1) % outline.Length;
+                    AddFace(indices, bottomFace[i], topFace[i], topFace[next], bottomFace[next]);
+                }
+
+                AddFace(indices, bottomFace);
+                System.Array.Reverse(topFace);
+                AddFace(indices, topFace);
+            }
+
+            void AddFace(List<int> indices, params Vector3[] face)
+            {
+                int first = vertices.Count;
+                vertices.AddRange(face);
+                for (int i = 1; i < face.Length - 1; i++)
+                {
+                    indices.Add(first);
+                    indices.Add(first + i);
+                    indices.Add(first + i + 1);
+                }
+            }
+        }
+
         public static Mesh CreateLatheBulb(string name, int radialSegments = 20)
         {
             // Biên dạng bóng đèn tròn thuôn cổ (từ đui lên đỉnh)

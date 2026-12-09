@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using Bai25.Interaction;
 using UnityEngine;
 
 namespace Bai25.Lab
@@ -18,12 +20,12 @@ namespace Bai25.Lab
         [Header("Board Slots")]
         [SerializeField] private Transform batterySlotPoint;
         [SerializeField] private Transform ammeterSlotPoint;
+        [SerializeField] private Transform secondAmmeterSlotPoint;
         [SerializeField] private Transform voltmeterSlotPoint;
-        [SerializeField] private Transform lampSlotPoint;
 
+        private readonly Dictionary<Transform, InteractableObject> _installed = new();
+        private Transform[] _slots;
         private BatteryItem _activeBattery;
-        private Vector3 _activeBatteryHomePos;
-        private Quaternion _activeBatteryHomeRot;
         private bool _isSwitchClosed;
         private Material _lampRuntimeMaterial;
 
@@ -37,9 +39,9 @@ namespace Bai25.Lab
             MeterNeedle3D ammeterMeter,
             MeterNeedle3D voltmeterMeter,
             Transform batterySlot,
-            Transform ammeterSlot,
-            Transform voltmeterSlot,
-            Transform lampSlot)
+            Transform firstAmmeterSlot,
+            Transform secondAmmeterSlot,
+            Transform voltmeterSlot)
         {
             switchLever = lever;
             lampBulbRenderer = bulbRenderer;
@@ -47,9 +49,14 @@ namespace Bai25.Lab
             ammeter = ammeterMeter;
             voltmeter = voltmeterMeter;
             batterySlotPoint = batterySlot;
-            ammeterSlotPoint = ammeterSlot;
+            ammeterSlotPoint = firstAmmeterSlot;
+            secondAmmeterSlotPoint = secondAmmeterSlot;
             voltmeterSlotPoint = voltmeterSlot;
-            lampSlotPoint = lampSlot;
+        }
+
+        private void Awake()
+        {
+            _slots = new[] { batterySlotPoint, ammeterSlotPoint, secondAmmeterSlotPoint, voltmeterSlotPoint };
         }
 
         private void Start()
@@ -73,84 +80,169 @@ namespace Bai25.Lab
             RefreshCircuit();
         }
 
-        public void SelectBattery(BatteryItem battery, Vector3 batteryHomePos, Quaternion batteryHomeRot)
+        public bool TrySelectBattery(InteractableObject battery, out string feedback)
         {
-            if (battery == null)
+            if (_isSwitchClosed)
             {
-                return;
+                feedback = "Mở công tắc K trước khi đổi pin.";
+                return false;
             }
 
-            if (_activeBattery != null && _activeBattery != battery)
+            if (batterySlotPoint == null || battery.GetComponent<BatteryItem>() == null)
             {
-                _activeBattery.transform.SetPositionAndRotation(_activeBatteryHomePos, _activeBatteryHomeRot);
+                feedback = "Không tìm thấy pin hoặc khe pin.";
+                return false;
             }
 
-            _activeBattery = battery;
-            _activeBatteryHomePos = batteryHomePos;
-            _activeBatteryHomeRot = batteryHomeRot;
-
-            if (batterySlotPoint != null)
+            if (_installed.TryGetValue(batterySlotPoint, out var previous) && previous != battery)
             {
-                _activeBattery.transform.position = batterySlotPoint.position;
-                _activeBattery.transform.rotation = batterySlotPoint.rotation;
+                previous.ReturnHome();
+            }
+
+            Install(battery, batterySlotPoint);
+            feedback = null;
+            return true;
+        }
+
+        public bool TryTakeEquipment(InteractableObject device)
+        {
+            if (_isSwitchClosed)
+            {
+                return false;
+            }
+
+            foreach (Transform slot in _slots)
+            {
+                if (slot == null || !_installed.TryGetValue(slot, out var installed) || installed != device)
+                {
+                    continue;
+                }
+
+                _installed.Remove(slot);
+                if (slot == batterySlotPoint)
+                {
+                    _activeBattery = null;
+                }
+
+                RefreshCircuit();
+                break;
+            }
+
+            return true;
+        }
+
+        public bool TryPlaceEquipment(InteractableObject device, Ray aim, float reach, float radius, out string feedback)
+        {
+            feedback = null;
+            Transform slot = FindSlot(aim, reach, radius);
+            if (slot == null)
+            {
+                return false;
+            }
+
+            if (_isSwitchClosed)
+            {
+                feedback = "Mở công tắc K trước khi lắp dụng cụ.";
+                return false;
+            }
+
+            bool acceptsDevice = device.DeviceKind switch
+            {
+                LabDeviceKind.Battery => slot == batterySlotPoint,
+                LabDeviceKind.Voltmeter => slot == voltmeterSlotPoint,
+                LabDeviceKind.Ammeter or LabDeviceKind.JumperWire =>
+                    slot == ammeterSlotPoint || slot == secondAmmeterSlotPoint,
+                _ => false
+            };
+            if (!acceptsDevice)
+            {
+                feedback = "Dụng cụ không khớp với vị trí này.";
+                return false;
+            }
+
+            if (_installed.ContainsKey(slot))
+            {
+                feedback = "Vị trí này đã có dụng cụ.";
+                return false;
+            }
+
+            if (_installed.ContainsValue(device))
+            {
+                feedback = "Hãy nhấc dụng cụ ra trước khi đổi vị trí.";
+                return false;
+            }
+
+            Install(device, slot);
+            return true;
+        }
+
+        private Transform FindSlot(Ray aim, float reach, float radius)
+        {
+            Transform nearest = null;
+            float nearestDistance = radius * radius;
+            foreach (Transform slot in _slots)
+            {
+                if (slot == null || !new Plane(Vector3.up, slot.position).Raycast(aim, out float distance) ||
+                    distance > reach)
+                {
+                    continue;
+                }
+
+                float squaredDistance = (aim.GetPoint(distance) - slot.position).sqrMagnitude;
+                if (squaredDistance <= nearestDistance)
+                {
+                    nearestDistance = squaredDistance;
+                    nearest = slot;
+                }
+            }
+
+            return nearest;
+        }
+
+        private void Install(InteractableObject device, Transform slot)
+        {
+            _installed[slot] = device;
+            device.transform.SetPositionAndRotation(slot.position, slot.rotation);
+            if (slot == batterySlotPoint)
+            {
+                _activeBattery = device.GetComponent<BatteryItem>();
             }
 
             RefreshCircuit();
         }
 
-        public void ClearActiveBatteryIfMatches(BatteryItem battery)
+        private bool IsOccupied(Transform slot)
         {
-            if (_activeBattery == battery)
-            {
-                _activeBattery = null;
-                RefreshCircuit();
-            }
+            return slot != null && _installed.ContainsKey(slot);
         }
 
-        public Transform GetSnapSlot(LabDeviceKind kind)
+        private bool IsAmmeterInstalled(Transform slot)
         {
-            switch (kind)
-            {
-                case LabDeviceKind.Battery: return batterySlotPoint;
-                case LabDeviceKind.Ammeter: return ammeterSlotPoint;
-                case LabDeviceKind.Voltmeter: return voltmeterSlotPoint;
-                case LabDeviceKind.Lamp: return lampSlotPoint;
-                default: return null;
-            }
+            return slot != null && _installed.TryGetValue(slot, out var device) &&
+                device.DeviceKind == LabDeviceKind.Ammeter;
         }
 
-        public void RefreshCircuit()
+        private void RefreshCircuit()
         {
-            bool hasBattery = _activeBattery != null;
-            decimal sourceVolts = hasBattery ? (decimal)_activeBattery.Voltage : 0m;
-            decimal rawCurrent = hasBattery ? CircuitMath.CalculateRawCurrent(sourceVolts) : 0m;
-
-            // Độ sáng đèn dùng giá trị CHƯA làm tròn
-            float brightness = CircuitMath.CalculateLampBrightness(rawCurrent, hasBattery && _isSwitchClosed);
-            ApplyLampBrightness(brightness);
+            bool circuitClosed = _activeBattery != null && _isSwitchClosed &&
+                IsOccupied(ammeterSlotPoint) && IsOccupied(secondAmmeterSlotPoint);
+            decimal sourceVolts = _activeBattery != null ? (decimal)_activeBattery.Voltage : 0m;
+            decimal rawCurrent = circuitClosed ? CircuitMath.CalculateRawCurrent(sourceVolts) : 0m;
+            ApplyLampBrightness(CircuitMath.CalculateLampBrightness(rawCurrent, circuitClosed));
 
             if (ammeter != null)
             {
-                decimal shownAmps = (hasBattery && _isSwitchClosed)
-                    ? CircuitMath.RoundCurrent(rawCurrent)
-                    : 0m;
-                if (shownAmps > CircuitMath.AmmeterMaxScaleAmps)
-                {
-                    shownAmps = CircuitMath.AmmeterMaxScaleAmps;
-                }
-                ammeter.SetValue(shownAmps);
+                bool ammeterInstalled = IsAmmeterInstalled(ammeterSlotPoint) || IsAmmeterInstalled(secondAmmeterSlotPoint);
+                decimal current = ammeterInstalled ? CircuitMath.RoundCurrent(rawCurrent) : 0m;
+                ammeter.SetValue(System.Math.Min(current, CircuitMath.AmmeterMaxScaleAmps));
             }
 
             if (voltmeter != null)
             {
-                decimal shownVolts = hasBattery
+                decimal voltage = circuitClosed && IsOccupied(voltmeterSlotPoint)
                     ? CircuitMath.RoundVoltage(sourceVolts)
                     : 0m;
-                if (shownVolts > CircuitMath.VoltmeterMaxScaleVolts)
-                {
-                    shownVolts = CircuitMath.VoltmeterMaxScaleVolts;
-                }
-                voltmeter.SetValue(shownVolts);
+                voltmeter.SetValue(System.Math.Min(voltage, CircuitMath.VoltmeterMaxScaleVolts));
             }
         }
 

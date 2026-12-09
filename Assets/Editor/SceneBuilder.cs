@@ -71,8 +71,9 @@ namespace Bai25.Editor
             Material matBat6V = CreateLitMaterial("Mat_Battery6V", urpLit, Color.white, 0.25f, 0.65f, texBat6V, Vector2.one);
             Material matAmmeterCase = CreateLitMaterial("Mat_AmmeterCase", urpLit, new Color(0.20f, 0.38f, 0.54f), 0.12f, 0.52f);
             Material matVoltmeterCase = CreateLitMaterial("Mat_VoltmeterCase", urpLit, new Color(0.22f, 0.48f, 0.44f), 0.12f, 0.52f);
-            Material matAmmeterDial = CreateLitMaterial("Mat_AmmeterDial", urpLit, Color.white, 0f, 0.25f, texAmmeterDial, Vector2.one);
-            Material matVoltmeterDial = CreateLitMaterial("Mat_VoltmeterDial", urpLit, Color.white, 0f, 0.25f, texVoltmeterDial, Vector2.one);
+            Shader dialShader = Shader.Find("Universal Render Pipeline/Unlit") ?? urpLit;
+            Material matAmmeterDial = CreateLitMaterial("Mat_AmmeterDial", dialShader, Color.white, 0f, 0.25f, texAmmeterDial, Vector2.one);
+            Material matVoltmeterDial = CreateLitMaterial("Mat_VoltmeterDial", dialShader, Color.white, 0f, 0.25f, texVoltmeterDial, Vector2.one);
             Material matLcdBg = CreateLitMaterial("Mat_LcdBg", urpLit, new Color(0.08f, 0.14f, 0.11f), 0f, 0.60f);
             Material matNeedle = CreateLitMaterial("Mat_Needle", urpLit, new Color(0.88f, 0.14f, 0.14f), 0.1f, 0.50f);
             Material matLampGlass = CreateTransparentMaterial("Mat_LampGlass", urpLit, new Color(0.94f, 0.94f, 0.88f, 0.48f), 0.92f);
@@ -83,8 +84,7 @@ namespace Bai25.Editor
             SetupLightingAndProbes();
             SetupLightPostProcessing();
 
-            BuildRoom(matFloor, matWall, matTrim, matCeiling, matGlass, matWood, matMetal, matBlackboard, matBookBlue,
-                out InteractableObject blackboardInteractable);
+            BuildRoom(matFloor, matWall, matTrim, matCeiling, matGlass, matWood, matMetal, matBlackboard, matBookBlue);
 
             BuildLabTableAndInstruments(
                 matTableTop, matWood, matBoard, matSlot, matWireRed, matWireBlack,
@@ -96,11 +96,6 @@ namespace Bai25.Editor
             CreateEventSystem();
             CrosshairHUD hud = BuildHudCanvas();
             BuildPlayer(labBench, hud, tableTopTransform);
-
-            if (blackboardInteractable != null)
-            {
-                blackboardInteractable.Configure(LabDeviceKind.Blackboard, "[E] Xem hướng dẫn trên bảng đen", false);
-            }
 
             // Lưu scene trước khi bake để Unity tạo thư mục Lightmap đúng theo tên scene
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -315,8 +310,7 @@ namespace Bai25.Editor
             Material matWood,
             Material matMetal,
             Material matBlackboard,
-            Material matBookBlue,
-            out InteractableObject blackboardInteractable)
+            Material matBookBlue)
         {
             GameObject roomRoot = new GameObject("Room");
 
@@ -362,21 +356,41 @@ namespace Bai25.Editor
             CreateStaticPrimitive("Chalk2", PrimitiveType.Cylinder, roomRoot.transform,
                 new Vector3(-0.22f, 1.08f, 3.88f), new Vector3(0.014f, 0.035f, 0.014f), matCeiling, castShadows: false)
                 .transform.localRotation = Quaternion.Euler(0f, -10f, 90f);
-            CreateWorldLabel("BlackboardTitle", boardGo.transform,
-                "BAI 25: DO I VA U\n(Nhan [E] xem huong dan)",
-                new Vector3(0f, 0f, -0.04f), Quaternion.identity, 1.6f, 3.0f, 0.8f, Color.white);
-            blackboardInteractable = boardGo.AddComponent<InteractableObject>();
-            blackboardInteractable.Configure(LabDeviceKind.Blackboard, "[E] Xem hướng dẫn trên bảng đen", false,
-                boardGo.GetComponent<Renderer>());
+            BuildBlackboardGuide(boardGo.transform);
 
             // 2 tủ kệ + đồ vật trang trí nhỏ trên kệ
             BuildCabinet("Cabinet_1", roomRoot.transform, new Vector3(-3.8f, 0f, 3.45f), matWood, matBookBlue);
             BuildCabinet("Cabinet_2", roomRoot.transform, new Vector3(3.8f, 0f, 3.45f), matWood, matGlass);
 
-            // 3 ghế quanh phòng
-            BuildChair("Chair_1", roomRoot.transform, new Vector3(-1.3f, 0f, -1.1f), Quaternion.Euler(0f, 20f, 0f), matWood, matMetal);
-            BuildChair("Chair_2", roomRoot.transform, new Vector3(1.3f, 0f, -1.1f), Quaternion.Euler(0f, -20f, 0f), matWood, matMetal);
             BuildChair("Chair_3", roomRoot.transform, new Vector3(0f, 0f, 1.25f), Quaternion.Euler(0f, 180f, 0f), matWood, matMetal);
+        }
+
+        internal static void BuildBlackboardGuide(Transform board)
+        {
+            Transform guide = new GameObject("BlackboardGuide").transform;
+            guide.SetParent(board.parent, false);
+            guide.localRotation = board.localRotation;
+            guide.localPosition = board.localPosition + board.localRotation * (Vector3.back * (board.localScale.z * 0.5f + 0.012f));
+
+            Color chalk = new Color(0.96f, 0.98f, 0.92f);
+            Color heading = new Color(1f, 0.91f, 0.63f);
+            AddLine("Title", "BÀI 25 · ĐO DÒNG ĐIỆN VÀ HIỆU ĐIỆN THẾ", 0.51f, 1.21f, chalk, true);
+            AddLine("Setup", "Chọn pin bằng E hoặc kéo vào khe. Mở K khi lắp, tháo dụng cụ.", 0.31f, 0.99f, chalk);
+            AddLine("CurrentHeading", "1. ĐO CƯỜNG ĐỘ DÒNG ĐIỆN", 0.14f, 1.06f, heading, true);
+            AddLine("CurrentStep", "Đặt ampe kế vào A (1) hoặc A (2), gắn dây nối vào ô còn lại.", 0.01f, 1.03f, chalk);
+            AddLine("VoltageHeading", "2. ĐO HIỆU ĐIỆN THẾ CỦA ĐÈN", -0.15f, 1.06f, heading, true);
+            AddLine("VoltageStep", "Gắn hai dây nối vào hai ô A, đặt vôn kế song song ở ô V.", -0.28f, 1.01f, chalk);
+            AddLine("Measurement", "Đóng K để đọc số. Nhấn E khi ngắm vào công tắc K.", -0.43f, 1.02f, chalk, true);
+            AddLine("Controls", "WASD di chuyển · Giữ/thả chuột trái để lắp · Esc nhả chuột", -0.56f, 0.89f, chalk);
+
+            void AddLine(string name, string text, float y, float size, Color color, bool bold = false)
+            {
+                TMP_Text label = CreateWorldLabel(name, guide, text, new Vector3(0f, y, 0f), Quaternion.identity,
+                    size, 3.18f, 0.17f, color);
+                label.textWrappingMode = TextWrappingModes.NoWrap;
+                label.raycastTarget = false;
+                if (bold) label.fontStyle = FontStyles.Bold;
+            }
         }
 
         private static void BuildWallWithWindow(string prefix, float xPos, Transform parent, Material matWall, Material matGlass, Material matTrim)
@@ -453,10 +467,8 @@ namespace Bai25.Editor
             tableRoot.transform.position = new Vector3(0f, 0f, 0.2f);
             labBench = tableRoot.AddComponent<LabBenchController>();
 
-            // Mặt bàn 2,0 x 0,9 m bo cạnh bằng mesh procedural
-            Mesh tableMesh = ProceduralMeshFactory.CreateBeveledBox("Mesh_TableTop", new Vector3(2.0f, 0.06f, 0.9f), 0.015f);
-            GameObject tableTop = CreateCustomMesh("TableTop", tableMesh, tableRoot.transform,
-                new Vector3(0f, 0.87f, 0f), matTableTop, staticFlag: true, addBoxCollider: true);
+            GameObject tableTop = CreateStaticPrimitive("TableTop", PrimitiveType.Cube, tableRoot.transform,
+                new Vector3(0f, 0.87f, 0f), new Vector3(2f, 0.06f, 0.9f), matTableTop);
             tableTopTransform = tableTop.transform;
             CreateStaticPrimitive("TableTrimFront", PrimitiveType.Cube, tableRoot.transform,
                 new Vector3(0f, 0.87f, -0.455f), new Vector3(2.02f, 0.05f, 0.015f), matDarkPlastic, castShadows: false);
@@ -478,50 +490,21 @@ namespace Bai25.Editor
             CreateStaticPrimitive("TestTube2", PrimitiveType.Cylinder, tableRoot.transform,
                 new Vector3(0.87f, 0.98f, -0.18f), new Vector3(0.024f, 0.06f, 0.024f), matGlassCover, castShadows: false);
 
-            // Bảng mạch tĩnh bo cạnh
-            Mesh boardMesh = ProceduralMeshFactory.CreateBeveledBox("Mesh_CircuitBoard", new Vector3(1.18f, 0.016f, 0.60f), 0.005f);
-            CreateCustomMesh("CircuitBoardBase", boardMesh, tableRoot.transform,
-                new Vector3(0.08f, 0.908f, -0.04f), matBoard, staticFlag: true, addBoxCollider: true, castShadows: false);
+            CreateStaticPrimitive("CircuitBoardBase", PrimitiveType.Cube, tableRoot.transform,
+                new Vector3(0.08f, 0.908f, -0.04f), new Vector3(1.18f, 0.016f, 0.60f), matBoard, castShadows: false);
             CreateNoCol("BoardStandoff1", PrimitiveType.Cylinder, tableRoot.transform, new Vector3(-0.48f, 0.914f, 0.23f), new Vector3(0.02f, 0.012f, 0.02f), matBrass, staticFlag: true, castShadows: false);
             CreateNoCol("BoardStandoff2", PrimitiveType.Cylinder, tableRoot.transform, new Vector3(0.64f, 0.914f, 0.23f), new Vector3(0.02f, 0.012f, 0.02f), matBrass, staticFlag: true, castShadows: false);
             CreateNoCol("BoardStandoff3", PrimitiveType.Cylinder, tableRoot.transform, new Vector3(-0.48f, 0.914f, -0.31f), new Vector3(0.02f, 0.012f, 0.02f), matBrass, staticFlag: true, castShadows: false);
             CreateNoCol("BoardStandoff4", PrimitiveType.Cylinder, tableRoot.transform, new Vector3(0.64f, 0.914f, -0.31f), new Vector3(0.02f, 0.012f, 0.02f), matBrass, staticFlag: true, castShadows: false);
 
-            Transform batterySlot = CreateSlotMarker("Slot_Battery", tableRoot.transform, new Vector3(-0.30f, 0.918f, 0.14f), new Vector3(0.18f, 0.006f, 0.14f), matSlot);
-            CreateNoCol("BatHolderBase", PrimitiveType.Cube, tableRoot.transform, new Vector3(-0.30f, 0.924f, 0.14f), new Vector3(0.14f, 0.012f, 0.10f), matDarkPlastic, staticFlag: true, castShadows: false);
-            CreateNoCol("BatClipPos", PrimitiveType.Cube, tableRoot.transform, new Vector3(-0.30f, 0.95f, 0.195f), new Vector3(0.03f, 0.05f, 0.008f), matBrass, staticFlag: true, castShadows: false);
-            CreateNoCol("BatClipNeg", PrimitiveType.Cube, tableRoot.transform, new Vector3(-0.30f, 0.95f, 0.085f), new Vector3(0.03f, 0.05f, 0.008f), matMetal, staticFlag: true, castShadows: false);
-
-            Transform switchSlot = CreateSlotMarker("Slot_Switch", tableRoot.transform, new Vector3(0.08f, 0.918f, 0.14f), new Vector3(0.18f, 0.006f, 0.14f), matSlot);
-            Transform lampSlot = CreateSlotMarker("Slot_Lamp", tableRoot.transform, new Vector3(0.44f, 0.918f, 0.14f), new Vector3(0.18f, 0.006f, 0.14f), matSlot);
-            Transform ammeterSlot = CreateSlotMarker("Slot_Ammeter", tableRoot.transform, new Vector3(-0.17f, 0.918f, -0.17f), new Vector3(0.24f, 0.006f, 0.18f), matSlot);
-            Transform voltmeterSlot = CreateSlotMarker("Slot_Voltmeter", tableRoot.transform, new Vector3(0.30f, 0.918f, -0.17f), new Vector3(0.24f, 0.006f, 0.18f), matSlot);
-
-            CreateCurvedJumperWire("Wire_BatToSwitch", tableRoot.transform,
-                new Vector3(-0.22f, 0.923f, 0.14f), new Vector3(-0.15f, 0.96f, 0.16f),
-                new Vector3(-0.04f, 0.96f, 0.16f), new Vector3(0.02f, 0.928f, 0.14f), matWireRed, matBrass);
-            CreateCurvedJumperWire("Wire_SwitchToLamp", tableRoot.transform,
-                new Vector3(0.14f, 0.928f, 0.14f), new Vector3(0.20f, 0.96f, 0.16f),
-                new Vector3(0.32f, 0.96f, 0.16f), new Vector3(0.39f, 0.928f, 0.14f), matWireRed, matBrass);
-            CreateCurvedJumperWire("Wire_Meters", tableRoot.transform,
-                new Vector3(-0.07f, 0.923f, -0.17f), new Vector3(0.0f, 0.955f, -0.19f),
-                new Vector3(0.13f, 0.955f, -0.19f), new Vector3(0.20f, 0.923f, -0.17f), matWireBlack, matBrass);
-            CreateCurvedJumperWire("Wire_LeftBranch", tableRoot.transform,
-                new Vector3(-0.30f, 0.923f, 0.07f), new Vector3(-0.32f, 0.955f, 0.01f),
-                new Vector3(-0.32f, 0.955f, -0.06f), new Vector3(-0.24f, 0.923f, -0.12f), matWireBlack, matBrass);
-            CreateCurvedJumperWire("Wire_RightBranch", tableRoot.transform,
-                new Vector3(0.44f, 0.923f, 0.07f), new Vector3(0.46f, 0.955f, 0.01f),
-                new Vector3(0.46f, 0.955f, -0.06f), new Vector3(0.37f, 0.923f, -0.12f), matWireBlack, matBrass);
-
             // 3 Pin
-            BatteryItem bat1V5 = CreateBattery("Battery_1V5", tableRoot.transform, new Vector3(-0.76f, 0.96f, 0.20f), 1.5f, "1,5 V", matBat1V5, matDarkPlastic, matBrass, matMetal);
-            CreateBattery("Battery_3V", tableRoot.transform, new Vector3(-0.76f, 0.96f, 0.0f), 3.0f, "3 V", matBat3V, matDarkPlastic, matBrass, matMetal);
-            CreateBattery("Battery_6V", tableRoot.transform, new Vector3(-0.76f, 0.96f, -0.20f), 6.0f, "6 V", matBat6V, matDarkPlastic, matBrass, matMetal);
+            CreateBattery("Battery_1V5", tableRoot.transform, new Vector3(-0.76f, 0.955f, 0.16f), 1.5f, "1,5 V", matBat1V5, matDarkPlastic, matBrass, matMetal);
+            CreateBattery("Battery_3V", tableRoot.transform, new Vector3(-0.76f, 0.955f, 0f), 3.0f, "3 V", matBat3V, matDarkPlastic, matBrass, matMetal);
+            CreateBattery("Battery_6V", tableRoot.transform, new Vector3(-0.76f, 0.955f, -0.16f), 6.0f, "6 V", matBat6V, matDarkPlastic, matBrass, matMetal);
 
             // Công tắc cầu dao K
             GameObject switchGo = new GameObject("Switch_K");
             switchGo.transform.SetParent(tableRoot.transform, false);
-            switchGo.transform.position = switchSlot.position;
             Mesh switchBaseMesh = ProceduralMeshFactory.CreateBeveledBox("Mesh_SwitchBase", new Vector3(0.15f, 0.024f, 0.11f), 0.005f);
             GameObject switchBase = CreateCustomMesh("SwitchBase", switchBaseMesh, switchGo.transform,
                 new Vector3(0f, 0.012f, 0f), matWood, staticFlag: false, addBoxCollider: true);
@@ -545,7 +528,6 @@ namespace Bai25.Editor
             // Bóng đèn 12 Ω (kính trong suốt nhẹ + dây tóc bên trong + PointLight không shadow)
             GameObject lampGo = new GameObject("Lamp_12Ohm");
             lampGo.transform.SetParent(tableRoot.transform, false);
-            lampGo.transform.position = lampSlot.position;
             CreatePrimitive("LampBaseCeramic", PrimitiveType.Cylinder, lampGo.transform,
                 new Vector3(0f, 0.014f, 0f), new Vector3(0.11f, 0.014f, 0.11f), matCeramic);
             CreateNoCol("LampCollarBrass", PrimitiveType.Cylinder, lampGo.transform,
@@ -570,33 +552,159 @@ namespace Bai25.Editor
             lampLight.color = new Color(1.0f, 0.88f, 0.45f);
             lampLight.enabled = false;
 
-            InteractableObject lampInteract = lampGo.AddComponent<InteractableObject>();
-            lampInteract.Configure(LabDeviceKind.Lamp, "Giữ chuột trái để cầm/đặt bóng đèn", true,
-                bulb.GetComponent<Renderer>());
+            MeterNeedle3D ammeter = CreateMeter3D("Ammeter_05A", tableRoot.transform, Vector3.zero,
+                LabDeviceKind.Ammeter, "ampe kế (0–0,5 A)", 0.50f, "A", "0.00",
+                matAmmeterCase, matAmmeterDial, matLcdBg, matNeedle, matDarkPlastic, matWireRed, matWireBlack, matBrass);
+            MeterNeedle3D voltmeter = CreateMeter3D("Voltmeter_6V", tableRoot.transform, Vector3.zero,
+                LabDeviceKind.Voltmeter, "vôn kế (0–6,0 V)", 6.0f, "V", "0.0",
+                matVoltmeterCase, matVoltmeterDial, matLcdBg, matNeedle, matDarkPlastic, matWireRed, matWireBlack, matBrass);
 
-            // Ampe kế & Vôn kế có mặt đồng hồ procedural + kính phủ ngoài
-            MeterNeedle3D ammeter = CreateMeter3D("Ammeter_05A", tableRoot.transform, ammeterSlot.position,
-                LabDeviceKind.Ammeter, "AMPE KE (0 - 0,5 A)", 0.50f, "A", "0.00",
-                matAmmeterCase, matAmmeterDial, matGlassCover, matLcdBg, matNeedle, matDarkPlastic, matWireRed, matWireBlack, matBrass);
-            MeterNeedle3D voltmeter = CreateMeter3D("Voltmeter_6V", tableRoot.transform, voltmeterSlot.position,
-                LabDeviceKind.Voltmeter, "VON KE (0 - 6,0 V)", 6.0f, "V", "0.0",
-                matVoltmeterCase, matVoltmeterDial, matGlassCover, matLcdBg, matNeedle, matDarkPlastic, matWireRed, matWireBlack, matBrass);
-
-            labBench.Configure(
-                leverPivot.transform,
-                filament.GetComponent<Renderer>(),
-                lampLight,
-                ammeter,
-                voltmeter,
-                batterySlot,
-                ammeterSlot,
-                voltmeterSlot,
-                lampSlot);
-
-            labBench.SelectBattery(bat1V5, bat1V5.transform.position, bat1V5.transform.rotation);
+            BuildCircuitLayout(labBench, switchGo.transform, leverPivot.transform, lampGo.transform,
+                filament.GetComponent<Renderer>(), lampLight, ammeter, voltmeter,
+                matSlot, matWireRed, matWireBlack, matBrass, matDarkPlastic);
         }
 
-        private static BatteryItem CreateBattery(
+        internal static void BuildCircuitLayout(
+            LabBenchController bench, Transform switchBody, Transform lever, Transform lamp,
+            Renderer filament, Light lampLight, MeterNeedle3D ammeter, MeterNeedle3D voltmeter,
+            Material slotMaterial, Material red, Material black, Material brass, Material plastic)
+        {
+            const float deviceHeight = 0.92f;
+            const float rearRow = 0.172f;
+            const float seriesRow = -0.052f;
+            const float voltmeterRow = -0.271f;
+            const float leftRail = -0.455f;
+            const float rightRail = 0.615f;
+            const float leftCurrent = -0.265f;
+            const float rightCurrent = 0.425f;
+            const float lampX = 0.08f;
+            const float batteryX = 0.385f;
+            const float meterTerminalOffset = 0.065f;
+            const float meterTerminalDepth = 0.078f;
+            const float leftTap = -0.025f;
+            const float rightTap = 0.185f;
+
+            Transform table = bench.transform;
+            Transform board = new GameObject("CircuitLayout").transform;
+            board.SetParent(table, false);
+
+            switchBody.localPosition = new Vector3(leftCurrent, deviceHeight, rearRow);
+            lever.localRotation = Quaternion.Euler(-35f, 0f, 0f);
+            lamp.localPosition = new Vector3(lampX, deviceHeight, seriesRow);
+            ammeter.transform.localPosition = new Vector3(-0.77f, 0.90f, 0.335f);
+            voltmeter.transform.localPosition = new Vector3(0.84f, 0.90f, -0.025f);
+
+            Transform battery = CreateCircuitSlot(board, "Slot_Battery", batteryX, 0.97f, rearRow);
+            battery.localRotation = Quaternion.Euler(0f, 0f, 90f);
+            CreateNoCol("BatteryCradle", PrimitiveType.Cube, board, new Vector3(batteryX, 0.927f, rearRow),
+                new Vector3(0.14f, 0.02f, 0.074f), plastic, castShadows: false);
+            CreateNoCol("BatteryPositive", PrimitiveType.Cube, board, new Vector3(batteryX - 0.072f, 0.952f, rearRow),
+                new Vector3(0.012f, 0.055f, 0.052f), brass, castShadows: false);
+            CreateNoCol("BatteryNegative", PrimitiveType.Cube, board, new Vector3(batteryX + 0.066f, 0.952f, rearRow),
+                new Vector3(0.012f, 0.055f, 0.052f), brass, castShadows: false);
+
+            Transform first = CreateMeterSlot("Slot_Ammeter_1", leftCurrent, seriesRow, "A (1)");
+            Transform second = CreateMeterSlot("Slot_Ammeter_2", rightCurrent, seriesRow, "A (2)");
+            Transform voltage = CreateMeterSlot("Slot_Voltmeter", lampX, voltmeterRow, "V • ĐÈN");
+
+            Vector3 Point(float x, float z, float y = 0.937f) => new Vector3(x, y, z);
+            CreateCircuitPath("SourcePositive", board, red,
+                Point(batteryX - 0.072f, rearRow, 0.95f), Point(leftCurrent + 0.052f, rearRow, 0.95f));
+            CreateCircuitPath("LeftSeriesRun", board, black,
+                Point(leftCurrent - 0.052f, rearRow, 0.95f), Point(leftRail, rearRow),
+                Point(leftRail, seriesRow), Point(leftCurrent - meterTerminalOffset, seriesRow));
+            CreateCircuitPath("FromPosition1ToLamp", board, black,
+                Point(leftCurrent + meterTerminalOffset, seriesRow), Point(lampX - 0.048f, seriesRow, 0.946f));
+            CreateCircuitPath("FromLampToPosition2", board, black,
+                Point(lampX + 0.048f, seriesRow, 0.946f), Point(rightCurrent - meterTerminalOffset, seriesRow));
+            CreateCircuitPath("RightSeriesRun", board, black,
+                Point(rightCurrent + meterTerminalOffset, seriesRow), Point(rightRail, seriesRow),
+                Point(rightRail, rearRow), Point(batteryX + 0.066f, rearRow, 0.95f));
+
+            CreateTerminalPost("LampTap1", board, Point(leftTap, seriesRow), red, brass);
+            CreateTerminalPost("LampTap2", board, Point(rightTap, seriesRow), red, brass);
+            CreateCircuitPath("LampVoltagePositive", board, red,
+                Point(leftTap, seriesRow), Point(leftTap, voltmeterRow), Point(lampX - meterTerminalOffset, voltmeterRow));
+            CreateCircuitPath("LampVoltageNegative", board, red,
+                Point(rightTap, seriesRow), Point(rightTap, voltmeterRow), Point(lampX + meterTerminalOffset, voltmeterRow));
+
+            Label("SwitchLabel", "K", leftCurrent, 0.098f);
+            Label("BatteryLabel", "+    PIN    −", batteryX, 0.11f);
+            Label("LampLabel", "Đ", lampX, -0.132f);
+            Label("LampTap1Label", "(1)", leftTap - 0.03f, -0.096f);
+            Label("LampTap2Label", "(2)", rightTap + 0.034f, -0.096f);
+
+            BuildJumper("JumperWire_1", new Vector3(-0.77f, 0.90f, -0.205f));
+            BuildJumper("JumperWire_2", new Vector3(-0.77f, 0.90f, -0.303f));
+
+            bench.Configure(lever, filament, lampLight, ammeter, voltmeter, battery, first, second, voltage);
+
+            Transform CreateMeterSlot(string name, float x, float terminalRow, string label)
+            {
+                Transform slot = CreateCircuitSlot(board, name, x, deviceHeight, terminalRow + meterTerminalDepth);
+                CreateNoCol(name + "_Plate", PrimitiveType.Cube, board, new Vector3(x, 0.92f, terminalRow + 0.052f),
+                    new Vector3(0.23f, 0.006f, 0.16f), slotMaterial, castShadows: false);
+                CreateTerminalPost(name + "_Positive", board, Point(x - meterTerminalOffset, terminalRow, 0.928f), red, brass);
+                CreateTerminalPost(name + "_Negative", board, Point(x + meterTerminalOffset, terminalRow, 0.928f), black, brass);
+                Label(name + "_Label", label, x, terminalRow - 0.036f);
+                return slot;
+            }
+
+            void Label(string name, string label, float x, float z)
+            {
+                CreateWorldLabel(name, board, label, Point(x, z, 0.926f), Quaternion.Euler(90f, 0f, 0f),
+                    0.32f, 0.24f, 0.04f, new Color(1f, 0.94f, 0.70f));
+            }
+
+            void BuildJumper(string name, Vector3 home)
+            {
+                Transform jumper = new GameObject(name).transform;
+                jumper.SetParent(table, false);
+                jumper.localPosition = home;
+                const float end = -meterTerminalDepth;
+                Renderer wire = CreateCircuitPath("Wire", jumper, red,
+                    new Vector3(-meterTerminalOffset, 0.023f, end),
+                    new Vector3(-0.053f, 0.039f, -0.057f),
+                    new Vector3(-0.025f, 0.05f, -0.044f),
+                    new Vector3(0.025f, 0.05f, -0.044f),
+                    new Vector3(0.053f, 0.039f, -0.057f),
+                    new Vector3(meterTerminalOffset, 0.023f, end));
+                CreateTerminalPost("PlugLeft", jumper, new Vector3(-meterTerminalOffset, 0.008f, end), black, brass);
+                CreateTerminalPost("PlugRight", jumper, new Vector3(meterTerminalOffset, 0.008f, end), black, brass);
+                BoxCollider hitArea = jumper.gameObject.AddComponent<BoxCollider>();
+                hitArea.center = new Vector3(0f, 0.03f, -0.06f);
+                hitArea.size = new Vector3(0.17f, 0.065f, 0.066f);
+                jumper.gameObject.AddComponent<InteractableObject>()
+                    .Configure(LabDeviceKind.JumperWire, "Giữ chuột trái để cầm dây nối", true, wire);
+            }
+        }
+
+        private static Transform CreateCircuitSlot(Transform board, string name, float x, float y, float z)
+        {
+            Transform slot = new GameObject(name).transform;
+            slot.SetParent(board, false);
+            slot.localPosition = new Vector3(x, y, z);
+            return slot;
+        }
+
+        private static Renderer CreateCircuitPath(string name, Transform parent, Material material, params Vector3[] points)
+        {
+            GameObject path = new GameObject(name);
+            path.transform.SetParent(parent, false);
+            LineRenderer line = path.AddComponent<LineRenderer>();
+            line.sharedMaterial = material;
+            line.useWorldSpace = false;
+            line.widthMultiplier = 0.012f;
+            line.numCornerVertices = 4;
+            line.numCapVertices = 4;
+            line.generateLightingData = true;
+            line.shadowCastingMode = ShadowCastingMode.Off;
+            line.positionCount = points.Length;
+            line.SetPositions(points);
+            return line;
+        }
+
+        private static void CreateBattery(
             string name,
             Transform parent,
             Vector3 localPos,
@@ -628,7 +736,6 @@ namespace Bai25.Editor
             InteractableObject interact = root.AddComponent<InteractableObject>();
             interact.Configure(LabDeviceKind.Battery, $"[E] Chọn pin {labelText} • Giữ chuột trái để cầm", true,
                 body.GetComponent<Renderer>());
-            return item;
         }
 
         private static MeterNeedle3D CreateMeter3D(
@@ -642,7 +749,6 @@ namespace Bai25.Editor
             string numFormat,
             Material matCase,
             Material matDial,
-            Material matGlassCover,
             Material matLcdBg,
             Material matNeedle,
             Material matDarkPlastic,
@@ -654,92 +760,123 @@ namespace Bai25.Editor
             root.transform.SetParent(parent, false);
             root.transform.position = worldPos;
 
-            CreateNoCol("Foot1", PrimitiveType.Cylinder, root.transform, new Vector3(-0.085f, 0.005f, -0.055f), new Vector3(0.022f, 0.005f, 0.022f), matDarkPlastic, castShadows: false);
-            CreateNoCol("Foot2", PrimitiveType.Cylinder, root.transform, new Vector3(0.085f, 0.005f, -0.055f), new Vector3(0.022f, 0.005f, 0.022f), matDarkPlastic, castShadows: false);
-            CreateNoCol("Foot3", PrimitiveType.Cylinder, root.transform, new Vector3(-0.085f, 0.005f, 0.055f), new Vector3(0.022f, 0.005f, 0.022f), matDarkPlastic, castShadows: false);
-            CreateNoCol("Foot4", PrimitiveType.Cylinder, root.transform, new Vector3(0.085f, 0.005f, 0.055f), new Vector3(0.022f, 0.005f, 0.022f), matDarkPlastic, castShadows: false);
-
-            Mesh meterBodyMesh = ProceduralMeshFactory.CreateBeveledBox("Mesh_MeterBody", new Vector3(0.21f, 0.13f, 0.14f), 0.012f);
-            GameObject body = CreateCustomMesh("Body", meterBodyMesh, root.transform,
-                new Vector3(0f, 0.072f, 0f), matCase, staticFlag: false, addBoxCollider: true);
-
-            // Quai xách kim loại gập trên nóc đồng hồ
-            CreateNoCol("HandleBracketL", PrimitiveType.Cube, root.transform, new Vector3(-0.08f, 0.142f, 0f), new Vector3(0.012f, 0.014f, 0.016f), matBrass, castShadows: false);
-            CreateNoCol("HandleBracketR", PrimitiveType.Cube, root.transform, new Vector3(0.08f, 0.142f, 0f), new Vector3(0.012f, 0.014f, 0.016f), matBrass, castShadows: false);
-            CreateNoCol("HandleBar", PrimitiveType.Cylinder, root.transform, new Vector3(0f, 0.150f, 0f), new Vector3(0.008f, 0.085f, 0.008f), matDarkPlastic, castShadows: false)
-                .transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
-
-            CreateTerminalPost("TerminalPos", root.transform, new Vector3(-0.065f, 0.022f, -0.078f), matRed, matBrass, true);
-            CreateTerminalPost("TerminalNeg", root.transform, new Vector3(0.065f, 0.022f, -0.078f), matBlack, matBrass, true);
-
-            GameObject faceGroup = new GameObject("FrontFace");
-            faceGroup.transform.SetParent(root.transform, false);
-            faceGroup.transform.localPosition = new Vector3(0f, 0.082f, -0.072f);
-            faceGroup.transform.localRotation = Quaternion.Euler(-16f, 0f, 0f);
-
-            CreateNoCol("Bezel", PrimitiveType.Cube, faceGroup.transform, Vector3.zero, new Vector3(0.186f, 0.106f, 0.006f), matDarkPlastic, castShadows: false);
-            // Mặt đồng hồ dùng Quad để map đúng texture procedural (0..1 UV)
-            GameObject dialQuad = CreateNoCol("Dial", PrimitiveType.Quad, faceGroup.transform,
-                new Vector3(0f, 0.012f, -0.0045f), new Vector3(0.168f, 0.068f, 1f), matDial, castShadows: false);
-            dialQuad.transform.localRotation = Quaternion.identity;
-
-            // Kim đỏ + trục tròn
-            GameObject needlePivot = new GameObject("NeedlePivot");
-            needlePivot.transform.SetParent(faceGroup.transform, false);
-            needlePivot.transform.localPosition = new Vector3(0f, -0.012f, -0.0065f);
-            CreateNoCol("NeedleHub", PrimitiveType.Cylinder, needlePivot.transform,
-                Vector3.zero, new Vector3(0.014f, 0.003f, 0.014f), matDarkPlastic, castShadows: false)
-                .transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            CreateNoCol("Needle", PrimitiveType.Cube, needlePivot.transform,
-                new Vector3(0f, 0.024f, 0f), new Vector3(0.0038f, 0.048f, 0.002f), matNeedle, castShadows: false);
-
-            // Mặt kính phủ ngoài (Quad trong suốt nhẹ)
-            CreateNoCol("GlassCover", PrimitiveType.Quad, faceGroup.transform,
-                new Vector3(0f, 0.012f, -0.009f), new Vector3(0.170f, 0.070f, 1f), matGlassCover, castShadows: false);
-
-            // Màn hình LCD nhỏ bên dưới
-            CreateNoCol("LcdFrame", PrimitiveType.Cube, faceGroup.transform,
-                new Vector3(0f, -0.036f, -0.003f), new Vector3(0.12f, 0.024f, 0.004f), matLcdBg, castShadows: false);
-
-            TMP_Text digitalReadout = CreateWorldLabel("DigitalReadout", faceGroup.transform, $"0 {unit}",
-                new Vector3(0f, -0.036f, -0.0065f), Quaternion.identity, 0.17f, 0.11f, 0.022f, new Color(0.45f, 0.98f, 0.65f));
-
             MeterNeedle3D meter = root.AddComponent<MeterNeedle3D>();
-            meter.Configure(needlePivot.transform, digitalReadout, maxScale, unit, numFormat);
-
-            InteractableObject interact = root.AddComponent<InteractableObject>();
-            interact.Configure(kind, $"Giữ chuột trái để cầm {title}", true, body.GetComponent<Renderer>());
+            root.AddComponent<InteractableObject>();
+            BuildMeterModel(meter, kind, title, maxScale, unit, numFormat,
+                matCase, matDial, matLcdBg, matNeedle, matDarkPlastic, matRed, matBlack, matBrass);
             return meter;
         }
 
-        private static void CreateTerminalPost(string name, Transform parent, Vector3 localPos, Material capMat, Material metalMat, bool horizontal = false)
+        internal static void BuildMeterModel(
+            MeterNeedle3D meter,
+            LabDeviceKind kind,
+            string title,
+            float maxScale,
+            string unit,
+            string numFormat,
+            Material matCase,
+            Material matDial,
+            Material matLcdBg,
+            Material matNeedle,
+            Material matDarkPlastic,
+            Material matRed,
+            Material matBlack,
+            Material matBrass)
+        {
+            Transform root = meter.transform;
+            Mesh housing = ProceduralMeshFactory.CreateMeterHousing(out Vector3 panelCenter, out Quaternion panelRotation);
+            GameObject body = CreateCustomMesh("Body", housing, root, Vector3.zero, matCase,
+                staticFlag: false, addBoxCollider: true);
+            var bodyRenderer = body.GetComponent<MeshRenderer>();
+            bodyRenderer.sharedMaterials = new[] { matCase, matDarkPlastic };
+
+            BoxCollider hitArea = body.GetComponent<BoxCollider>();
+            hitArea.center = housing.bounds.center;
+            hitArea.size = housing.bounds.size;
+
+            CreateNoCol("RubberBase", PrimitiveType.Cube, root, new Vector3(0f, 0.006f, -0.013f),
+                new Vector3(0.214f, 0.009f, 0.176f), matDarkPlastic, castShadows: false);
+            CreateNoCol("SocketDeck", PrimitiveType.Cube, root, new Vector3(0f, 0.017f, -0.0125f),
+                new Vector3(0.224f, 0.022f, 0.185f), matCase);
+            CreateNoCol("CaseFront", PrimitiveType.Cube, root, new Vector3(0f, 0.035f, 0.027f),
+                new Vector3(0.212f, 0.035f, 0.102f), matCase);
+            CreateNoCol("CaseBack", PrimitiveType.Cube, root, new Vector3(0f, 0.058f, 0.052f),
+                new Vector3(0.209f, 0.040f, 0.048f), matCase);
+
+            CreateFoot("FootFL", -0.084f, -0.080f);
+            CreateFoot("FootFR", 0.084f, -0.080f);
+            CreateFoot("FootBL", -0.084f, 0.059f);
+            CreateFoot("FootBR", 0.084f, 0.059f);
+            CreateSocket("Positive", -0.065f, "+", matRed);
+            CreateSocket("Negative", 0.065f, "−", matBlack);
+
+            Transform face = new GameObject("FrontFace").transform;
+            face.SetParent(root, false);
+            face.SetLocalPositionAndRotation(panelCenter, panelRotation);
+
+            CreateNoCol("SlopingCover", PrimitiveType.Cube, face, new Vector3(0f, 0f, 0.008f),
+                new Vector3(0.214f, 0.143f, 0.016f), matCase);
+            CreateNoCol("Faceplate", PrimitiveType.Cube, face, Vector3.zero,
+                new Vector3(0.196f, 0.140f, 0.003f), matDarkPlastic, castShadows: false);
+            CreateNoCol("Dial", PrimitiveType.Quad, face, new Vector3(0f, 0.020f, -0.0024f),
+                new Vector3(0.176f, 0.088f, 1f), matDial, castShadows: false);
+
+            Transform needle = new GameObject("NeedlePivot").transform;
+            needle.SetParent(face, false);
+            needle.localPosition = new Vector3(0f, -0.0064f, -0.005f);
+            needle.localRotation = Quaternion.Euler(0f, 0f, 55f);
+            CreateNoCol("NeedleHub", PrimitiveType.Cylinder, needle, Vector3.zero,
+                new Vector3(0.010f, 0.0013f, 0.010f), matDarkPlastic, castShadows: false)
+                .transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            CreateNoCol("Needle", PrimitiveType.Cube, needle, new Vector3(0f, 0.025f, 0f),
+                new Vector3(0.0032f, 0.050f, 0.0014f), matNeedle, castShadows: false);
+
+            CreateNoCol("ReadoutRecess", PrimitiveType.Cube, face, new Vector3(-0.030f, -0.046f, -0.002f),
+                new Vector3(0.122f, 0.036f, 0.002f), matLcdBg, castShadows: false);
+            TMP_Text readout = CreateWorldLabel("DigitalReadout", face, $"0 {unit}",
+                new Vector3(-0.030f, -0.046f, -0.0045f), Quaternion.identity, 0.40f, 0.116f, 0.034f,
+                new Color(0.73f, 1f, 0.84f));
+            readout.fontStyle = FontStyles.Bold;
+            readout.textWrappingMode = TextWrappingModes.NoWrap;
+
+            string meterName = kind == LabDeviceKind.Ammeter ? "AMPE KẾ" : "VÔN KẾ";
+            TMP_Text nameplate = CreateWorldLabel("MeterName", face, meterName,
+                new Vector3(0.064f, -0.046f, -0.0035f), Quaternion.identity, 0.15f, 0.048f, 0.025f,
+                new Color(0.90f, 0.94f, 0.97f));
+            nameplate.fontStyle = FontStyles.Bold;
+            nameplate.textWrappingMode = TextWrappingModes.NoWrap;
+
+            meter.Configure(needle, readout, maxScale, unit, numFormat);
+            root.GetComponent<InteractableObject>()
+                .Configure(kind, $"Giữ chuột trái để cầm {title}", true, bodyRenderer);
+
+            void CreateFoot(string name, float x, float z)
+            {
+                CreateNoCol(name, PrimitiveType.Cylinder, root, new Vector3(x, 0.003f, z),
+                    new Vector3(0.020f, 0.003f, 0.020f), matDarkPlastic, castShadows: false);
+            }
+
+            void CreateSocket(string name, float x, string polarity, Material socketColor)
+            {
+                CreateNoCol(name + "Socket", PrimitiveType.Cylinder, root, new Vector3(x, 0.033f, -0.078f),
+                    new Vector3(0.022f, 0.006f, 0.022f), socketColor, castShadows: false);
+                CreateNoCol(name + "Contact", PrimitiveType.Cylinder, root, new Vector3(x, 0.0385f, -0.078f),
+                    new Vector3(0.012f, 0.001f, 0.012f), matBrass, castShadows: false);
+                CreateNoCol(name + "Opening", PrimitiveType.Cylinder, root, new Vector3(x, 0.0394f, -0.078f),
+                    new Vector3(0.007f, 0.0005f, 0.007f), matDarkPlastic, castShadows: false);
+                TMP_Text label = CreateWorldLabel(name + "Mark", root, polarity, new Vector3(x, 0.029f, -0.096f),
+                    Quaternion.Euler(90f, 0f, 0f), 0.13f, 0.02f, 0.02f, Color.white);
+                label.fontStyle = FontStyles.Bold;
+            }
+        }
+
+        private static void CreateTerminalPost(string name, Transform parent, Vector3 localPos, Material capMat, Material metalMat)
         {
             GameObject post = new GameObject(name);
             post.transform.SetParent(parent, false);
             post.transform.localPosition = localPos;
-            if (horizontal)
-            {
-                post.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            }
-
             CreateNoCol("Collar", PrimitiveType.Cylinder, post.transform, Vector3.zero, new Vector3(0.016f, 0.008f, 0.016f), capMat, castShadows: false);
             CreateNoCol("Pin", PrimitiveType.Cylinder, post.transform, new Vector3(0f, 0.009f, 0f), new Vector3(0.008f, 0.006f, 0.008f), metalMat, castShadows: false);
-        }
-
-        private static void CreateCurvedJumperWire(
-            string name,
-            Transform parent,
-            Vector3 p0,
-            Vector3 p1,
-            Vector3 p2,
-            Vector3 p3,
-            Material wireMat,
-            Material plugMat)
-        {
-            Mesh wireMesh = ProceduralMeshFactory.CreateCurvedWire($"Mesh_{name}", p0, p1, p2, p3);
-            CreateCustomMesh(name, wireMesh, parent, Vector3.zero, wireMat, staticFlag: true, addBoxCollider: false, castShadows: false);
-            CreateNoCol($"{name}_PlugA", PrimitiveType.Cylinder, parent, p0, new Vector3(0.013f, 0.010f, 0.013f), plugMat, staticFlag: true, castShadows: false);
-            CreateNoCol($"{name}_PlugB", PrimitiveType.Cylinder, parent, p3, new Vector3(0.013f, 0.010f, 0.013f), plugMat, staticFlag: true, castShadows: false);
         }
 
         private static GameObject CreateCustomMesh(
@@ -772,12 +909,6 @@ namespace Bai25.Editor
                 GameObjectUtility.SetStaticEditorFlags(go, RoomStaticFlags);
             }
             return go;
-        }
-
-        private static Transform CreateSlotMarker(string name, Transform parent, Vector3 localPos, Vector3 scale, Material mat)
-        {
-            GameObject go = CreateNoCol(name, PrimitiveType.Cube, parent, localPos, scale, mat, staticFlag: true, castShadows: false);
-            return go.transform;
         }
 
         private static GameObject CreateStaticPrimitive(string name, PrimitiveType type, Transform parent, Vector3 localPos, Vector3 scale, Material mat, bool castShadows = true)
@@ -887,32 +1018,6 @@ namespace Bai25.Editor
             promptRt.offsetMin = Vector2.zero;
             promptRt.offsetMax = Vector2.zero;
 
-            GameObject guidePanel = new GameObject("BlackboardGuideOverlay");
-            guidePanel.transform.SetParent(canvasGo.transform, false);
-            Image guideBg = guidePanel.AddComponent<Image>();
-            guideBg.color = new Color(0.08f, 0.12f, 0.16f, 0.92f);
-            RectTransform guideRt = guideBg.rectTransform;
-            guideRt.anchorMin = new Vector2(0.20f, 0.20f);
-            guideRt.anchorMax = new Vector2(0.80f, 0.80f);
-            guideRt.offsetMin = Vector2.zero;
-            guideRt.offsetMax = Vector2.zero;
-
-            GameObject guideTextGo = new GameObject("GuideText");
-            guideTextGo.transform.SetParent(guidePanel.transform, false);
-            TextMeshProUGUI guideTmp = guideTextGo.AddComponent<TextMeshProUGUI>();
-            guideTmp.fontSize = 24;
-            guideTmp.alignment = TextAlignmentOptions.TopLeft;
-            guideTmp.color = Color.white;
-            if (TMP_Settings.instance != null && TMP_Settings.defaultFontAsset != null)
-            {
-                guideTmp.font = TMP_Settings.defaultFontAsset;
-            }
-            RectTransform gtRt = guideTmp.rectTransform;
-            gtRt.anchorMin = Vector2.zero;
-            gtRt.anchorMax = Vector2.one;
-            gtRt.offsetMin = new Vector2(32f, 32f);
-            gtRt.offsetMax = new Vector2(-32f, -32f);
-
             // FPS Counter nhỏ ở góc trên bên trái (F3 bật/tắt, F4 đổi Quality)
             GameObject fpsPanel = new GameObject("FpsCounterPanel");
             fpsPanel.transform.SetParent(canvasGo.transform, false);
@@ -945,7 +1050,7 @@ namespace Bai25.Editor
             fpsHud.Configure(fpsPanel, fpsTmp);
 
             CrosshairHUD hud = canvasGo.AddComponent<CrosshairHUD>();
-            hud.Configure(dotImg, promptTmp, guidePanel, guideTmp);
+            hud.Configure(dotImg, promptTmp);
             return hud;
         }
 

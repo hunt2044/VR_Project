@@ -88,19 +88,20 @@ namespace Bai25.Editor
 
         public static Texture2D CreateMeterDialTexture(string name, string[] labels, string unitSymbol, Color accentColor)
         {
-            const int size = 512;
-            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, true);
-            Color bg = new Color(0.97f, 0.98f, 0.99f);
+            const int width = 512;
+            const int height = 256;
+            Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, true);
+            Color bg = new Color(0.97f, 0.96f, 0.92f);
 
-            Color[] pixels = new Color[size * size];
+            Color[] pixels = new Color[width * height];
             for (int i = 0; i < pixels.Length; i++)
             {
                 pixels[i] = bg;
             }
             tex.SetPixels(pixels);
 
-            Vector2 center = new Vector2(size * 0.5f, size * 0.24f);
-            float outerR = size * 0.36f;
+            Vector2 center = new Vector2(width * 0.5f, height * 0.20f);
+            float outerR = height * 0.59f;
 
             // Vòng cung thang đo
             DrawArc(tex, center, outerR, -55f, 55f, 3, new Color(0.15f, 0.18f, 0.22f));
@@ -121,13 +122,14 @@ namespace Bai25.Editor
                 if (major)
                 {
                     int labelIdx = i / 2;
-                    Vector2 labelCenter = center + new Vector2(Mathf.Sin(rad), Mathf.Cos(rad)) * (outerR + 30f);
-                    DrawString(tex, labels[labelIdx], (int)labelCenter.x, (int)labelCenter.y, 3, Color.black);
+                    Vector2 labelCenter = center + new Vector2(Mathf.Sin(rad), Mathf.Cos(rad)) * (outerR + 28f);
+                    string label = labels[labelIdx];
+                    DrawString(tex, label, (int)labelCenter.x, (int)labelCenter.y, label.Length > 1 ? 3 : 4, Color.black);
                 }
             }
 
             // Ký hiệu đơn vị (A hoặc V) lớn ở giữa mặt đồng hồ
-            DrawString(tex, unitSymbol, size / 2, (int)(size * 0.44f), 6, accentColor);
+            DrawString(tex, unitSymbol, (int)(width * 0.86f), (int)(height * 0.32f), 10, accentColor);
 
             tex.Apply(true);
             return SavePngTexture(name, tex, compressed: false);

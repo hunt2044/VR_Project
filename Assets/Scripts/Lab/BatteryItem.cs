@@ -10,7 +10,7 @@ namespace Bai25.Lab
         Lamp = 3,
         Ammeter = 4,
         Voltmeter = 5,
-        Blackboard = 6
+        JumperWire = 7
     }
 
     /// <summary>
