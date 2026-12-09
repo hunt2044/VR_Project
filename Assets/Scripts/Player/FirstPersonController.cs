@@ -1,0 +1,148 @@
+using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+
+namespace Bai25.Player
+{
+    /// <summary>
+    /// Điều khiển người chơi góc nhìn thứ nhất (WASD + Shift + Chuột),
+    /// hỗ trợ cả Input System mới và Input Manager cũ, và bật pointer lock sau khi click trên WebGL.
+    /// </summary>
+    [RequireComponent(typeof(CharacterController))]
+    public sealed class FirstPersonController : MonoBehaviour
+    {
+        [SerializeField] private Transform cameraTransform;
+        [SerializeField] private float walkSpeed = 3.2f;
+        [SerializeField] private float sprintSpeed = 5.2f;
+        [SerializeField] private float mouseSensitivity = 0.14f;
+        [SerializeField] private float legacyMouseSensitivity = 2.2f;
+        [SerializeField] private float gravity = -18f;
+
+        private CharacterController _controller;
+        private float _pitch;
+        private float _verticalVelocity;
+
+        public Transform CameraTransform => cameraTransform;
+
+        public void Configure(Transform camTransform)
+        {
+            cameraTransform = camTransform;
+        }
+
+        private void Awake()
+        {
+            _controller = GetComponent<CharacterController>();
+            if (cameraTransform == null)
+            {
+                Camera cam = GetComponentInChildren<Camera>();
+                if (cam != null)
+                {
+                    cameraTransform = cam.transform;
+                }
+            }
+        }
+
+        private void Update()
+        {
+            HandleCursorLock();
+            HandleLook();
+            HandleMovement();
+        }
+
+        private void HandleCursorLock()
+        {
+            bool escapePressed = false;
+            bool leftClickPressed = false;
+
+#if ENABLE_INPUT_SYSTEM
+            if (Keyboard.current != null)
+            {
+                escapePressed = Keyboard.current.escapeKey.wasPressedThisFrame;
+            }
+            if (Mouse.current != null)
+            {
+                leftClickPressed = Mouse.current.leftButton.wasPressedThisFrame;
+            }
+#else
+            escapePressed = Input.GetKeyDown(KeyCode.Escape);
+            leftClickPressed = Input.GetMouseButtonDown(0);
+#endif
+
+            if (escapePressed)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+            else if (leftClickPressed && Cursor.lockState != CursorLockMode.Locked)
+            {
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+            }
+        }
+
+        private void HandleLook()
+        {
+            if (Cursor.lockState != CursorLockMode.Locked || cameraTransform == null)
+            {
+                return;
+            }
+
+            Vector2 lookDelta = Vector2.zero;
+#if ENABLE_INPUT_SYSTEM
+            if (Mouse.current != null)
+            {
+                lookDelta = Mouse.current.delta.ReadValue() * mouseSensitivity;
+            }
+#else
+            lookDelta = new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y")) * legacyMouseSensitivity;
+#endif
+
+            transform.Rotate(Vector3.up * lookDelta.x);
+            _pitch = Mathf.Clamp(_pitch - lookDelta.y, -80f, 80f);
+            cameraTransform.localEulerAngles = new Vector3(_pitch, 0f, 0f);
+        }
+
+        private void HandleMovement()
+        {
+            if (_controller == null)
+            {
+                return;
+            }
+
+            Vector2 moveInput = Vector2.zero;
+            bool isSprinting = false;
+
+#if ENABLE_INPUT_SYSTEM
+            if (Keyboard.current != null)
+            {
+                if (Keyboard.current.wKey.isPressed) moveInput.y += 1f;
+                if (Keyboard.current.sKey.isPressed) moveInput.y -= 1f;
+                if (Keyboard.current.dKey.isPressed) moveInput.x += 1f;
+                if (Keyboard.current.aKey.isPressed) moveInput.x -= 1f;
+                isSprinting = Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed;
+            }
+#else
+            moveInput = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
+            isSprinting = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+#endif
+
+            if (moveInput.sqrMagnitude > 1f)
+            {
+                moveInput.Normalize();
+            }
+
+            float speed = isSprinting ? sprintSpeed : walkSpeed;
+            Vector3 move = (transform.right * moveInput.x + transform.forward * moveInput.y) * speed;
+
+            if (_controller.isGrounded && _verticalVelocity < 0f)
+            {
+                _verticalVelocity = -2f;
+            }
+            _verticalVelocity += gravity * Time.deltaTime;
+            move.y = _verticalVelocity;
+
+            _controller.Move(move * Time.deltaTime);
+        }
+    }
+}

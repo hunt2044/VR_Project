@@ -1,0 +1,102 @@
+using Bai25.Lab;
+using UnityEngine;
+
+namespace Bai25.Interaction
+{
+    /// <summary>
+    /// Đánh dấu một vật thể 3D có thể nhìn/highlight, bấm E tương tác, hoặc giữ chuột trái để cầm/thả.
+    /// </summary>
+    public sealed class InteractableObject : MonoBehaviour
+    {
+        [SerializeField] private LabDeviceKind deviceKind = LabDeviceKind.None;
+        [SerializeField] private string promptText = "[E] Tương tác";
+        [SerializeField] private bool canHoldWithMouse;
+        [SerializeField] private Renderer[] highlightRenderers;
+
+        private Vector3 _homePosition;
+        private Quaternion _homeRotation;
+        private Color[] _originalEmissions;
+        private bool _isHighlighted;
+
+        public LabDeviceKind DeviceKind => deviceKind;
+        public string PromptText => promptText;
+        public bool CanHoldWithMouse => canHoldWithMouse;
+        public Vector3 HomePosition => _homePosition;
+        public Quaternion HomeRotation => _homeRotation;
+
+        public void Configure(LabDeviceKind kind, string prompt, bool holdable, params Renderer[] renderers)
+        {
+            deviceKind = kind;
+            promptText = prompt;
+            canHoldWithMouse = holdable;
+            highlightRenderers = renderers;
+        }
+
+        private void Awake()
+        {
+            _homePosition = transform.position;
+            _homeRotation = transform.rotation;
+
+            if (highlightRenderers == null || highlightRenderers.Length == 0)
+            {
+                highlightRenderers = GetComponentsInChildren<Renderer>();
+            }
+
+            _originalEmissions = new Color[highlightRenderers.Length];
+            for (int i = 0; i < highlightRenderers.Length; i++)
+            {
+                if (highlightRenderers[i] != null && highlightRenderers[i].material != null &&
+                    highlightRenderers[i].material.HasProperty("_EmissionColor"))
+                {
+                    _originalEmissions[i] = highlightRenderers[i].material.GetColor("_EmissionColor");
+                }
+            }
+        }
+
+        public void SetHighlighted(bool highlighted)
+        {
+            if (_isHighlighted == highlighted)
+            {
+                return;
+            }
+
+            _isHighlighted = highlighted;
+
+            // Bóng đèn tự điều khiển emission theo độ sáng mạch điện
+            if (deviceKind == LabDeviceKind.Lamp || highlightRenderers == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < highlightRenderers.Length; i++)
+            {
+                Renderer r = highlightRenderers[i];
+                if (r == null || r.material == null)
+                {
+                    continue;
+                }
+
+                Material mat = r.material;
+                if (highlighted)
+                {
+                    mat.SetColor("_EmissionColor", new Color(0.22f, 0.36f, 0.50f));
+                    mat.EnableKeyword("_EMISSION");
+                }
+                else
+                {
+                    Color orig = i < _originalEmissions.Length ? _originalEmissions[i] : Color.black;
+                    mat.SetColor("_EmissionColor", orig);
+                    if (orig.maxColorComponent <= 0.001f)
+                    {
+                        mat.DisableKeyword("_EMISSION");
+                    }
+                }
+            }
+        }
+
+        public void ReturnHome()
+        {
+            transform.SetPositionAndRotation(_homePosition, _homeRotation);
+        }
+    }
+}
