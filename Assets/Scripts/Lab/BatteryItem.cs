@@ -10,11 +10,12 @@ namespace Bai25.Lab
         Lamp = 3,
         Ammeter = 4,
         Voltmeter = 5,
+        Rheostat = 6,
         JumperWire = 7
     }
 
     /// <summary>
-    /// Dữ liệu cho một viên pin trên bàn thí nghiệm (1,5 V / 3 V / 6 V).
+    /// Adjustable source. Each cell keeps its own setting.
     /// </summary>
     public sealed class BatteryItem : MonoBehaviour
     {
@@ -24,7 +25,7 @@ namespace Bai25.Lab
 
         public void Configure(float volts)
         {
-            voltage = volts;
+            voltage = Mathf.Clamp(volts, 0f, (float)CircuitMath.VoltmeterMaxScaleVolts);
         }
     }
 }

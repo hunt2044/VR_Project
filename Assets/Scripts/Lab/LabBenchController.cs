@@ -10,6 +10,8 @@ namespace Bai25.Lab
     /// </summary>
     public sealed class LabBenchController : MonoBehaviour
     {
+        public static Quaternion SwitchOpenRotation => Quaternion.AngleAxis(38f, Vector3.forward);
+
         [Header("Circuit Components")]
         [SerializeField] private Transform switchLever;
         [SerializeField] private Renderer lampBulbRenderer;
@@ -29,6 +31,12 @@ namespace Bai25.Lab
         private bool _isSwitchClosed;
         private Material _lampRuntimeMaterial;
 
+        private AdjustableBoard _board;
+        public decimal RheostatOhms { get; private set; }
+        public CircuitMath.Reading Reading { get; private set; }
+        public bool IsComplete => _activeBattery != null && IsOccupied(ammeterSlotPoint) &&
+                                  IsOccupied(secondAmmeterSlotPoint);
+        public bool IsInstalled(InteractableObject device) => _installed.ContainsValue(device);
         public bool IsSwitchClosed => _isSwitchClosed;
         public BatteryItem ActiveBattery => _activeBattery;
 
@@ -61,6 +69,26 @@ namespace Bai25.Lab
 
         private void Start()
         {
+            _board = new AdjustableBoard(batterySlotPoint, switchLever.parent, lampBulbRenderer.transform.parent);
+            RefreshCircuit();
+        }
+
+        private void OnDestroy()
+        {
+            _board?.Dispose();
+            if (_lampRuntimeMaterial != null) Destroy(_lampRuntimeMaterial);
+        }
+
+        public void SetRheostat(decimal ohms)
+        {
+            RheostatOhms = CircuitMath.RoundSetting(ohms, CircuitMath.MaxRheostatOhms);
+            RefreshCircuit();
+        }
+
+        public void SetSourceVoltage(BatteryItem source, decimal volts)
+        {
+            source.Configure((float)CircuitMath.RoundSetting(volts, CircuitMath.VoltmeterMaxScaleVolts));
+            _board?.UpdateSource(source);
             RefreshCircuit();
         }
 
@@ -68,9 +96,8 @@ namespace Bai25.Lab
         {
             if (switchLever != null)
             {
-                float targetX = _isSwitchClosed ? 28f : -35f;
-                Quaternion targetRot = Quaternion.Euler(targetX, 0f, 0f);
-                switchLever.localRotation = Quaternion.Slerp(switchLever.localRotation, targetRot, Time.deltaTime * 10f);
+                Quaternion target = _isSwitchClosed ? Quaternion.identity : SwitchOpenRotation;
+                switchLever.localRotation = Quaternion.RotateTowards(switchLever.localRotation, target, 240f * Time.deltaTime);
             }
         }
 
@@ -182,7 +209,7 @@ namespace Bai25.Lab
             float nearestDistance = radius * radius;
             foreach (Transform slot in _slots)
             {
-                if (slot == null || !new Plane(Vector3.up, slot.position).Raycast(aim, out float distance) ||
+                if (slot == null || !new Plane(slot.parent.up, slot.position).Raycast(aim, out float distance) ||
                     distance > reach)
                 {
                     continue;
@@ -224,33 +251,27 @@ namespace Bai25.Lab
 
         private void RefreshCircuit()
         {
-            bool circuitClosed = _activeBattery != null && _isSwitchClosed &&
-                IsOccupied(ammeterSlotPoint) && IsOccupied(secondAmmeterSlotPoint);
             decimal sourceVolts = _activeBattery != null ? (decimal)_activeBattery.Voltage : 0m;
-            decimal rawCurrent = circuitClosed ? CircuitMath.CalculateRawCurrent(sourceVolts) : 0m;
-            ApplyLampBrightness(CircuitMath.CalculateLampBrightness(rawCurrent, circuitClosed));
+            Reading = CircuitMath.Solve(sourceVolts, RheostatOhms, IsComplete && _isSwitchClosed);
+            ApplyLampBrightness(Reading.Brightness);
+            _board?.UpdateCircuit(_activeBattery, RheostatOhms, Reading.Brightness);
 
             if (ammeter != null)
             {
-                bool ammeterInstalled = IsAmmeterInstalled(ammeterSlotPoint) || IsAmmeterInstalled(secondAmmeterSlotPoint);
-                decimal current = ammeterInstalled ? CircuitMath.RoundCurrent(rawCurrent) : 0m;
-                ammeter.SetValue(System.Math.Min(current, CircuitMath.AmmeterMaxScaleAmps));
+                bool installed = IsAmmeterInstalled(ammeterSlotPoint) || IsAmmeterInstalled(secondAmmeterSlotPoint);
+                ammeter.SetValue(installed ? Reading.Current : 0m);
             }
 
             if (voltmeter != null)
-            {
-                decimal voltage = circuitClosed && IsOccupied(voltmeterSlotPoint)
-                    ? CircuitMath.RoundVoltage(sourceVolts)
-                    : 0m;
-                voltmeter.SetValue(System.Math.Min(voltage, CircuitMath.VoltmeterMaxScaleVolts));
-            }
+                voltmeter.SetValue(IsOccupied(voltmeterSlotPoint) ? Reading.LampVolts : 0m);
         }
 
         private void ApplyLampBrightness(float brightness)
         {
             if (lampPointLight != null)
             {
-                lampPointLight.intensity = brightness * 3.5f;
+                lampPointLight.intensity = brightness * 0.44f;
+                lampPointLight.range = 0.56f;
                 lampPointLight.enabled = brightness > 0.001f;
             }
 

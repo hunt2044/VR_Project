@@ -12,19 +12,47 @@ namespace Bai25.Lab
         public const decimal AmmeterMaxScaleAmps = 0.50m;
         public const decimal VoltmeterMaxScaleVolts = 6.0m;
 
-        public static decimal CalculateRawCurrent(decimal sourceVolts)
-        {
-            if (sourceVolts <= 0m)
-            {
-                return 0m;
-            }
+        public const decimal MaxRheostatOhms = 48m;
 
-            return sourceVolts / LampResistanceOhms;
+        public readonly struct Reading
+        {
+            public readonly decimal Current;
+            public readonly decimal LampVolts;
+            public readonly decimal RheostatVolts;
+            public readonly float Brightness;
+
+            internal Reading(decimal volts, decimal resistance)
+            {
+                decimal total = LampResistanceOhms + resistance;
+                Current = CalculateRawCurrent(volts, resistance);
+                // Multiply before dividing to avoid rounding the current at a voltage midpoint.
+                LampVolts = volts * LampResistanceOhms / total;
+                RheostatVolts = volts - LampVolts;
+                Brightness = CalculateLampBrightness(Current, true);
+            }
         }
 
-        /// <summary>
-        /// Làm tròn nửa lên đến 0,01 A (0,125 -> 0,13).
-        /// </summary>
+        public static Reading Solve(decimal sourceVolts, decimal rheostatOhms, bool closed)
+        {
+            if (rheostatOhms < 0m || rheostatOhms > MaxRheostatOhms)
+                throw new ArgumentOutOfRangeException(nameof(rheostatOhms));
+            if (sourceVolts < 0m || sourceVolts > VoltmeterMaxScaleVolts)
+                throw new ArgumentOutOfRangeException(nameof(sourceVolts));
+
+            return closed ? new Reading(sourceVolts, rheostatOhms) : default;
+        }
+
+        public static decimal CalculateRawCurrent(decimal sourceVolts, decimal rheostatOhms = 0m)
+        {
+            if (rheostatOhms < 0m) throw new ArgumentOutOfRangeException(nameof(rheostatOhms));
+            return Math.Max(0m, sourceVolts) / (LampResistanceOhms + rheostatOhms);
+        }
+
+        public static decimal RoundSetting(decimal value, decimal maximum)
+        {
+            return Math.Round(Math.Min(maximum, Math.Max(0m, value)), 1, MidpointRounding.AwayFromZero);
+        }
+
         public static decimal RoundCurrent(decimal rawCurrentAmps)
         {
             return Math.Round(rawCurrentAmps, 2, MidpointRounding.AwayFromZero);

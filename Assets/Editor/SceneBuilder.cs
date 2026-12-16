@@ -89,7 +89,7 @@ namespace Bai25.Editor
             BuildLabTableAndInstruments(
                 matTableTop, matWood, matBoard, matSlot, matWireRed, matWireBlack,
                 matBat1V5, matBat3V, matBat6V, matAmmeterCase, matVoltmeterCase,
-                matAmmeterDial, matVoltmeterDial, matLcdBg, matNeedle, matLampGlass, matGlass,
+                matAmmeterDial, matVoltmeterDial, matLcdBg, matNeedle, matLampGlass,
                 matBrass, matCeramic, matDarkPlastic, matMetal, matBookBlue,
                 out LabBenchController labBench, out Transform tableTopTransform);
 
@@ -454,7 +454,6 @@ namespace Bai25.Editor
             Material matLcdBg,
             Material matNeedle,
             Material matLampGlass,
-            Material matGlassCover,
             Material matBrass,
             Material matCeramic,
             Material matDarkPlastic,
@@ -480,15 +479,8 @@ namespace Bai25.Editor
             CreateStaticPrimitive("Leg3", PrimitiveType.Cube, tableRoot.transform, new Vector3(-0.90f, 0.42f, 0.36f), new Vector3(0.08f, 0.84f, 0.08f), matWood);
             CreateStaticPrimitive("Leg4", PrimitiveType.Cube, tableRoot.transform, new Vector3(0.90f, 0.42f, 0.36f), new Vector3(0.08f, 0.84f, 0.08f), matWood);
 
-            // Đồ vật nhỏ góc phải bàn (cuốn sổ + giá 2 ống nghiệm)
             CreateStaticPrimitive("LabNotebook", PrimitiveType.Cube, tableRoot.transform,
                 new Vector3(0.84f, 0.912f, 0.22f), new Vector3(0.20f, 0.024f, 0.28f), matBookBlue, castShadows: false);
-            CreateStaticPrimitive("TestTubeRack", PrimitiveType.Cube, tableRoot.transform,
-                new Vector3(0.84f, 0.92f, -0.18f), new Vector3(0.14f, 0.04f, 0.08f), matWood, castShadows: false);
-            CreateStaticPrimitive("TestTube1", PrimitiveType.Cylinder, tableRoot.transform,
-                new Vector3(0.81f, 0.98f, -0.18f), new Vector3(0.024f, 0.06f, 0.024f), matGlassCover, castShadows: false);
-            CreateStaticPrimitive("TestTube2", PrimitiveType.Cylinder, tableRoot.transform,
-                new Vector3(0.87f, 0.98f, -0.18f), new Vector3(0.024f, 0.06f, 0.024f), matGlassCover, castShadows: false);
 
             CreateStaticPrimitive("CircuitBoardBase", PrimitiveType.Cube, tableRoot.transform,
                 new Vector3(0.08f, 0.908f, -0.04f), new Vector3(1.18f, 0.016f, 0.60f), matBoard, castShadows: false);
@@ -511,19 +503,10 @@ namespace Bai25.Editor
             CreateNoCol("SwitchPlate", PrimitiveType.Cube, switchGo.transform, new Vector3(0f, 0.025f, 0f), new Vector3(0.13f, 0.004f, 0.09f), matDarkPlastic);
             CreateTerminalPost("SwitchPostL", switchGo.transform, new Vector3(-0.052f, 0.032f, 0f), matWireRed, matBrass);
             CreateTerminalPost("SwitchPostR", switchGo.transform, new Vector3(0.052f, 0.032f, 0f), matWireBlack, matBrass);
-            CreateNoCol("SwitchJawFront", PrimitiveType.Cube, switchGo.transform, new Vector3(0f, 0.042f, 0.032f), new Vector3(0.022f, 0.032f, 0.012f), matBrass);
-            CreateNoCol("SwitchHinge", PrimitiveType.Cube, switchGo.transform, new Vector3(0f, 0.036f, -0.032f), new Vector3(0.022f, 0.020f, 0.016f), matBrass);
-
-            GameObject leverPivot = new GameObject("LeverPivot");
-            leverPivot.transform.SetParent(switchGo.transform, false);
-            leverPivot.transform.localPosition = new Vector3(0f, 0.038f, -0.032f);
-            GameObject leverBlade = CreateNoCol("LeverBlade", PrimitiveType.Cube, leverPivot.transform,
-                new Vector3(0f, 0.036f, 0.018f), new Vector3(0.010f, 0.075f, 0.014f), matBrass);
-            CreateNoCol("LeverHandle", PrimitiveType.Cylinder, leverPivot.transform,
-                new Vector3(0f, 0.082f, 0.022f), new Vector3(0.022f, 0.022f, 0.022f), matWireRed);
+            Transform leverPivot = BuildSwitchLever(switchGo.transform, matBrass, matWireRed);
             InteractableObject switchInteract = switchGo.AddComponent<InteractableObject>();
             switchInteract.Configure(LabDeviceKind.Switch, "[E] Đóng / Mở công tắc K", false,
-                switchBase.GetComponent<Renderer>(), leverBlade.GetComponent<Renderer>());
+                switchBase.GetComponent<Renderer>(), leverPivot.Find("LeverBlade").GetComponent<Renderer>());
 
             // Bóng đèn 12 Ω (kính trong suốt nhẹ + dây tóc bên trong + PointLight không shadow)
             GameObject lampGo = new GameObject("Lamp_12Ohm");
@@ -559,9 +542,71 @@ namespace Bai25.Editor
                 LabDeviceKind.Voltmeter, "vôn kế (0–6,0 V)", 6.0f, "V", "0.0",
                 matVoltmeterCase, matVoltmeterDial, matLcdBg, matNeedle, matDarkPlastic, matWireRed, matWireBlack, matBrass);
 
-            BuildCircuitLayout(labBench, switchGo.transform, leverPivot.transform, lampGo.transform,
+            BuildCircuitLayout(labBench, switchGo.transform, leverPivot, lampGo.transform,
                 filament.GetComponent<Renderer>(), lampLight, ammeter, voltmeter,
                 matSlot, matWireRed, matWireBlack, matBrass, matDarkPlastic);
+        }
+
+        internal static Transform BuildSwitchLever(Transform body, Material brass, Material red)
+        {
+            const float pivotY = 0.062f;
+            const float thickness = 0.008f;
+            const float postTop = 0.040f;
+            float hingeX = body.Find("SwitchPostL").localPosition.x;
+            float jawX = body.Find("SwitchPostR").localPosition.x;
+            float length = jawX - hingeX + 0.008f;
+            float jawTop = pivotY - thickness * 0.5f;
+
+            // Both brass uprights sit on the terminal collars. At zero rotation the
+            // underside of the blade rests on the right contact without a gap.
+            CreateNoCol("SwitchJawFront", PrimitiveType.Cube, body,
+                new Vector3(jawX, (postTop + jawTop) * 0.5f, 0),
+                new Vector3(0.020f, jawTop - postTop, 0.024f), brass);
+            CreateNoCol("SwitchHinge", PrimitiveType.Cube, body,
+                new Vector3(hingeX, (postTop + pivotY) * 0.5f, 0),
+                new Vector3(0.016f, pivotY - postTop, 0.020f), brass);
+
+            var pivot = new GameObject("LeverPivot").transform;
+            pivot.SetParent(body, false);
+            pivot.localPosition = new Vector3(hingeX, pivotY, 0);
+            pivot.localRotation = LabBenchController.SwitchOpenRotation;
+            CreateNoCol("HingePin", PrimitiveType.Cylinder, body, pivot.localPosition,
+                new Vector3(0.016f, 0.014f, 0.016f), brass).transform.localRotation = Quaternion.Euler(90, 0, 0);
+            CreateNoCol("LeverBlade", PrimitiveType.Cube, pivot,
+                Vector3.right * (length * 0.5f), new Vector3(length, thickness, 0.016f), brass);
+            float gripX = length * 0.75f;
+            CreateNoCol("GripStem", PrimitiveType.Cylinder, pivot,
+                new Vector3(gripX, 0.011f, 0), new Vector3(0.010f, 0.010f, 0.010f), brass);
+            CreateNoCol("LeverHandle", PrimitiveType.Cylinder, pivot, new Vector3(gripX, 0.022f, 0),
+                new Vector3(0.025f, 0.023f, 0.025f), red).transform.localRotation = Quaternion.Euler(90, 0, 0);
+
+            var hit = pivot.gameObject.AddComponent<BoxCollider>();
+            hit.center = new Vector3(length * 0.5f, 0.013f, 0);
+            hit.size = new Vector3(length + 0.016f, 0.052f, 0.054f);
+            return pivot;
+        }
+
+        internal static void InclineBoard(Transform board, Transform switchBody, Transform lamp)
+        {
+            Transform table = board.parent;
+            Transform plate = table.Find("CircuitBoardBase");
+            plate.SetParent(board, false);
+            switchBody.SetParent(board, false);
+            lamp.SetParent(board, false);
+
+            // Raise the far edge around the front underside, keeping the tabletop level.
+            Vector3 front = plate.localPosition - new Vector3(0, plate.localScale.y, plate.localScale.z) * 0.5f;
+            Quaternion tilt = Quaternion.AngleAxis(-16f, Vector3.right);
+            board.SetLocalPositionAndRotation(front - tilt * front, tilt);
+
+            for (int i = 1; i <= 4; i++)
+            {
+                Transform foot = table.Find("BoardStandoff" + i);
+                Vector3 top = board.localPosition + tilt * (foot.localPosition + Vector3.up * foot.localScale.y);
+                float height = top.y - front.y;
+                foot.localPosition = top - Vector3.up * (height * 0.5f);
+                foot.localScale = new Vector3(foot.localScale.x, height * 0.5f, foot.localScale.z);
+            }
         }
 
         internal static void BuildCircuitLayout(
@@ -589,7 +634,6 @@ namespace Bai25.Editor
             board.SetParent(table, false);
 
             switchBody.localPosition = new Vector3(leftCurrent, deviceHeight, rearRow);
-            lever.localRotation = Quaternion.Euler(-35f, 0f, 0f);
             lamp.localPosition = new Vector3(lampX, deviceHeight, seriesRow);
             ammeter.transform.localPosition = new Vector3(-0.77f, 0.90f, 0.335f);
             voltmeter.transform.localPosition = new Vector3(0.84f, 0.90f, -0.025f);
@@ -637,6 +681,7 @@ namespace Bai25.Editor
             BuildJumper("JumperWire_1", new Vector3(-0.77f, 0.90f, -0.205f));
             BuildJumper("JumperWire_2", new Vector3(-0.77f, 0.90f, -0.303f));
 
+            InclineBoard(board, switchBody, lamp);
             bench.Configure(lever, filament, lampLight, ammeter, voltmeter, battery, first, second, voltage);
 
             Transform CreateMeterSlot(string name, float x, float terminalRow, string label)

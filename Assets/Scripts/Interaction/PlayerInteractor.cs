@@ -1,3 +1,4 @@
+using Bai25.Player;
 using Bai25.Lab;
 using Bai25.UI;
 using UnityEngine;
@@ -24,7 +25,21 @@ namespace Bai25.Interaction
         private InteractableObject _hovered;
         private InteractableObject _heldObject;
         private Collider[] _heldColliders;
+        private readonly RaycastHit[] _holdHits = new RaycastHit[32];
+        private Bounds _heldBounds;
+        private float _heldDistance;
         private float _feedbackUntil;
+        private FirstPersonController _player;
+        private DeviceInspector _inspector;
+        private InteractableObject _pressed;
+        private float _pressedAt;
+
+        private void Start()
+        {
+            _player = GetComponent<FirstPersonController>();
+            _inspector = gameObject.AddComponent<DeviceInspector>();
+            _inspector.Initialize(cameraTransform.GetComponent<Camera>(), labBench, hud, _player);
+        }
 
         public void Configure(Transform cam, LabBenchController bench, CrosshairHUD crosshairHud, Transform tableSurface)
         {
@@ -36,7 +51,7 @@ namespace Bai25.Interaction
 
         private void Update()
         {
-            if (cameraTransform == null)
+            if (cameraTransform == null || _inspector.BlocksInput)
             {
                 return;
             }
@@ -84,7 +99,7 @@ namespace Bai25.Interaction
         private void HandleActions()
         {
             bool ePressed = false;
-            bool leftDown = false;
+            bool leftDown = false, leftUp = false, held = false;
 
 #if ENABLE_INPUT_SYSTEM
             if (Keyboard.current != null)
@@ -94,21 +109,49 @@ namespace Bai25.Interaction
             if (Mouse.current != null)
             {
                 leftDown = Mouse.current.leftButton.wasPressedThisFrame;
+                leftUp = Mouse.current.leftButton.wasReleasedThisFrame;
+                held = Mouse.current.leftButton.isPressed;
             }
 #else
             ePressed = Input.GetKeyDown(KeyCode.E);
             leftDown = Input.GetMouseButtonDown(0);
+            leftUp = Input.GetMouseButtonUp(0);
+            held = Input.GetMouseButton(0);
 #endif
 
-            if (ePressed && _hovered != null)
+            if (Cursor.lockState != CursorLockMode.Locked || _player.LockFrame == Time.frameCount)
             {
-                ExecutePrimaryUse(_hovered);
+                _pressed = null;
+                return;
             }
 
-            // Chỉ cho phép nhấc vật khi chuột đã khóa (sau click đầu vào WebGL)
-            if (leftDown && Cursor.lockState == CursorLockMode.Locked && _hovered != null && _hovered.CanHoldWithMouse)
+            if (ePressed && _hovered != null && _pressed == null)
             {
-                BeginHold(_hovered);
+                ExecutePrimaryUse(_hovered);
+                return;
+            }
+
+            if (leftDown)
+            {
+                _pressed = _hovered;
+                _pressedAt = Time.unscaledTime;
+            }
+            if (_pressed == null) return;
+
+            var target = _pressed;
+            if (leftUp)
+            {
+                _pressed = null;
+                _hovered?.SetHighlighted(false);
+                _hovered = null;
+                _feedbackUntil = 0;
+                _inspector.Open(target);
+            }
+            else if (!held) _pressed = null;
+            else if (target.CanHoldWithMouse && Time.unscaledTime - _pressedAt >= 0.25f)
+            {
+                _pressed = null;
+                BeginHold(target);
             }
         }
 
@@ -136,15 +179,24 @@ namespace Bai25.Interaction
                 return;
             }
 
+            _hovered?.SetHighlighted(false);
             _heldObject = target;
             _hovered = null;
             target.SetHighlighted(false);
 
             _heldColliders = target.GetComponentsInChildren<Collider>();
+            // The root may be at the foot of a meter or behind a jumper's plugs.
+            // Rotation stays fixed during a drag, so measure the whole model just once.
+            _heldBounds = _heldColliders[0].bounds;
+            foreach (Renderer part in target.GetComponentsInChildren<Renderer>())
+                _heldBounds.Encapsulate(part.bounds);
+            _heldBounds.center -= target.transform.position;
             for (int i = 0; i < _heldColliders.Length; i++)
             {
                 _heldColliders[i].enabled = false;
             }
+            _heldDistance = holdDistance;
+            UpdateHeldPose();
 
             if (hud != null)
             {
@@ -152,16 +204,35 @@ namespace Bai25.Interaction
             }
         }
 
+        private void UpdateHeldPose()
+        {
+            // Sweep the full device along the crosshair ray, including a small air gap.
+            Ray aim = new Ray(cameraTransform.position, cameraTransform.forward);
+            float limit = holdDistance;
+            int count = Physics.BoxCastNonAlloc(aim.origin, _heldBounds.extents + Vector3.one * 0.015f,
+                aim.direction, _holdHits, Quaternion.identity, holdDistance,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+            {
+                var hit = _holdHits[i];
+                if (!hit.collider.transform.IsChildOf(transform))
+                    limit = Mathf.Min(limit, hit.distance);
+            }
+
+            // Pull in immediately when looking down. Only smooth the return to full reach.
+            _heldDistance = Mathf.Min(limit, _heldDistance + 4f * Time.deltaTime);
+            _heldObject.transform.position = aim.GetPoint(_heldDistance) - _heldBounds.center;
+        }
+
         private void UpdateHeldObject()
         {
-            Vector3 targetPos = cameraTransform.position + cameraTransform.forward * holdDistance;
-            _heldObject.transform.position = Vector3.Lerp(_heldObject.transform.position, targetPos, Time.deltaTime * 18f);
+            UpdateHeldPose();
 
             bool leftReleased = false;
 #if ENABLE_INPUT_SYSTEM
             if (Mouse.current != null)
             {
-                leftReleased = Mouse.current.leftButton.wasReleasedThisFrame;
+                leftReleased = !Mouse.current.leftButton.isPressed;
             }
 #else
             leftReleased = Input.GetMouseButtonUp(0);
@@ -178,6 +249,11 @@ namespace Bai25.Interaction
             InteractableObject obj = _heldObject;
             _heldObject = null;
 
+            // Resolve the drop under the crosshair while the held colliders are disabled.
+            Ray aim = new Ray(cameraTransform.position, cameraTransform.forward);
+            bool onTable = Physics.Raycast(aim, out RaycastHit hit, interactDistance) &&
+                           hit.collider.transform == tableSurfaceTransform;
+
             // Khôi phục collider
             if (_heldColliders != null)
             {
@@ -193,7 +269,6 @@ namespace Bai25.Interaction
 
             if (labBench != null)
             {
-                Ray aim = new Ray(cameraTransform.position, cameraTransform.forward);
                 if (labBench.TryPlaceEquipment(obj, aim, interactDistance, snapRadius, out string feedback))
                 {
                     return;
@@ -208,15 +283,10 @@ namespace Bai25.Interaction
             }
 
             // Place loose equipment on the tabletop or return it to its staging position.
-            Vector3 rayOrigin = obj.transform.position + Vector3.up * 0.25f;
-            if (Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit hit, 2.5f) &&
-                tableSurfaceTransform != null &&
-                hit.collider.transform == tableSurfaceTransform)
+            if (onTable)
             {
-                Bounds bounds = obj.GetComponentInChildren<Collider>()?.bounds ?? new Bounds(obj.transform.position, Vector3.one * 0.1f);
-                float halfHeight = bounds.extents.y;
-                obj.transform.position = new Vector3(hit.point.x, hit.point.y + halfHeight, hit.point.z);
-                obj.transform.rotation = obj.HomeRotation;
+                obj.transform.SetPositionAndRotation(
+                    new Vector3(hit.point.x, obj.HomePosition.y, hit.point.z), obj.HomeRotation);
             }
             else
             {
