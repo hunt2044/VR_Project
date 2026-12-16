@@ -31,14 +31,16 @@ namespace Bai25.Lab
             SetValue(0m);
         }
 
-        public void SetValue(decimal roundedValue)
+        public void SetValue(decimal rawValue)
         {
-            float val = (float)roundedValue;
+            float val = (float)rawValue;
             float ratio = maxScale > 0f ? Mathf.Clamp01(val / maxScale) : 0f;
             _targetAngle = Mathf.Lerp(zeroAngleDeg, maxAngleDeg, ratio);
 
             if (digitalText != null)
             {
+                decimal roundedValue = unit == "A"
+                    ? CircuitMath.RoundCurrent(rawValue) : CircuitMath.RoundVoltage(rawValue);
                 digitalText.text = $"{roundedValue.ToString(format, ViCulture)} {unit}";
             }
         }

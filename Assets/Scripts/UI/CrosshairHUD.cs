@@ -4,13 +4,13 @@ using UnityEngine.UI;
 
 namespace Bai25.UI
 {
-    /// <summary>
-    /// Displays the center reticle and the current interaction prompt.
-    /// </summary>
     public sealed class CrosshairHUD : MonoBehaviour
     {
         [SerializeField] private Image crosshairDot;
         [SerializeField] private TMP_Text promptText;
+        private Image _plate;
+        private Material _outlinedFont;
+        private bool _inspecting;
 
         public void Configure(Image dot, TMP_Text prompt)
         {
@@ -19,15 +19,77 @@ namespace Bai25.UI
             SetPrompt(string.Empty);
         }
 
+        private void Start()
+        {
+            var scaler = GetComponent<CanvasScaler>();
+            scaler.referenceResolution = new Vector2(1280, 800);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+            var rim = crosshairDot.gameObject.AddComponent<Outline>();
+            rim.effectColor = InspectorLayout.Ink;
+            rim.effectDistance = new Vector2(2, -2);
+            var rect = promptText.rectTransform;
+            rect.anchorMax = rect.anchorMin = new Vector2(0.5f, 0);
+            rect.anchoredPosition = new Vector2(0, 74);
+            rect.sizeDelta = new Vector2(1060, 62);
+            promptText.fontStyle = FontStyles.Bold;
+            promptText.fontSize = 22;
+            promptText.color = Color.white;
+            _plate = InspectorLayout.Box(transform, "Prompt background", 0, 74, 1080, 62).gameObject.AddComponent<Image>();
+            _plate.rectTransform.anchorMax = _plate.rectTransform.anchorMin = rect.anchorMin;
+            _plate.transform.SetAsFirstSibling();
+            _plate.color = InspectorLayout.Ink;
+            _plate.raycastTarget = false;
+            _plate.enabled = false;
+            ApplyWorldContrast();
+        }
+
+        private void ApplyWorldContrast()
+        {
+            foreach (var label in FindObjectsByType<TextMeshPro>())
+            {
+                if (_outlinedFont == null)
+                {
+                    _outlinedFont = new Material(label.fontSharedMaterial);
+                    _outlinedFont.SetColor("_OutlineColor", new Color32(2, 9, 18, 255));
+                    _outlinedFont.SetFloat("_OutlineWidth", 0.19f);
+                    _outlinedFont.EnableKeyword("OUTLINE_ON");
+                }
+                label.fontSharedMaterial = _outlinedFont;
+                label.fontStyle |= FontStyles.Bold;
+                label.color = label.name == "DigitalReadout" ? InspectorLayout.Mint :
+                    label.name.EndsWith("Heading") ? InspectorLayout.Gold : Color.white;
+                label.textWrappingMode = TextWrappingModes.NoWrap;
+                if (label.name == "DigitalReadout") label.fontSize = 0.33f;
+                if (label.name == "MeterName") label.fontSize = 0.127f;
+                if (label.name == "Setup") label.text = "Nhấp để xem và chỉnh. Nhấn E để lắp nguồn hoặc bật, tắt K.";
+                if (label.name == "Controls") label.text = "Giữ chuột trái để kéo · Mở K trước khi lắp, tháo dụng cụ.";
+                label.UpdateMeshPadding();
+            }
+        }
+
+        public void SetInspecting(bool inspecting)
+        {
+            _inspecting = inspecting;
+            crosshairDot.enabled = !inspecting;
+            SetPrompt(string.Empty);
+        }
+
         public void SetPrompt(string text)
         {
-            if (promptText == null)
-            {
-                return;
-            }
+            if (promptText == null) return;
+            if (!_inspecting && Cursor.lockState != CursorLockMode.Locked)
+                text = "Nhấp vào màn hình để điều khiển";
+            text ??= string.Empty;
+            if (_plate != null && promptText.text != text)
+                _plate.rectTransform.sizeDelta = new Vector2(Mathf.Min(1080, promptText.GetPreferredValues(text).x + 56), 62);
+            promptText.text = text;
+            promptText.enabled = text.Length > 0;
+            if (_plate != null) _plate.enabled = promptText.enabled;
+        }
 
-            promptText.text = text ?? string.Empty;
-            promptText.enabled = !string.IsNullOrEmpty(text);
+        private void OnDestroy()
+        {
+            if (_outlinedFont != null) Destroy(_outlinedFont);
         }
     }
 }

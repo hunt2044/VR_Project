@@ -1,4 +1,5 @@
 using Bai25.Lab;
+using Bai25.UI;
 using UnityEngine;
 
 namespace Bai25.Interaction
@@ -20,6 +21,20 @@ namespace Bai25.Interaction
 
         public LabDeviceKind DeviceKind => deviceKind;
         public string PromptText => promptText;
+        public void RefreshPrompt()
+        {
+            string title = DeviceInspector.DeviceName(deviceKind);
+            if (TryGetComponent(out BatteryItem source))
+                title += " " + source.Voltage.ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")) + " V";
+            promptText = title + (deviceKind switch
+            {
+                LabDeviceKind.Battery => "   ·   Nhấp để chỉnh   ·   E để lắp   ·   Giữ để kéo",
+                LabDeviceKind.Switch => "   ·   Nhấp để xem   ·   E để đóng hoặc mở",
+                LabDeviceKind.Rheostat => "   ·   Nhấp để chỉnh điện trở",
+                _ when canHoldWithMouse => "   ·   Nhấp để xem   ·   Giữ để kéo",
+                _ => "   ·   Nhấp để xem"
+            });
+        }
         public bool CanHoldWithMouse => canHoldWithMouse;
         public Vector3 HomePosition => _homePosition;
         public Quaternion HomeRotation => _homeRotation;
@@ -36,7 +51,12 @@ namespace Bai25.Interaction
         {
             _homePosition = transform.position;
             _homeRotation = transform.rotation;
+        }
 
+        private void Start() => RefreshPrompt();
+
+        private void CacheEmissions()
+        {
             if (highlightRenderers == null || highlightRenderers.Length == 0)
             {
                 highlightRenderers = GetComponentsInChildren<Renderer>();
@@ -63,11 +83,12 @@ namespace Bai25.Interaction
             _isHighlighted = highlighted;
 
             // Bóng đèn tự điều khiển emission theo độ sáng mạch điện
-            if (deviceKind == LabDeviceKind.Lamp || highlightRenderers == null)
+            if (deviceKind == LabDeviceKind.Lamp)
             {
                 return;
             }
 
+            if (_originalEmissions == null) CacheEmissions();
             for (int i = 0; i < highlightRenderers.Length; i++)
             {
                 Renderer r = highlightRenderers[i];

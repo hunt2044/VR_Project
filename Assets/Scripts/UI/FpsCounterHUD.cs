@@ -24,7 +24,7 @@ namespace Bai25.UI
 
         private int _frameCount;
         private float _accumulatedTime;
-        private bool _isVisible = true;
+        private bool _isVisible;
 
         public void Configure(GameObject root, TMP_Text text)
         {
@@ -34,6 +34,7 @@ namespace Bai25.UI
 
         private void OnEnable()
         {
+            if (panelRoot != null) panelRoot.SetActive(_isVisible);
             _drawCallsRecorder = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Draw Calls Count");
             _setPassRecorder = ProfilerRecorder.StartNew(ProfilerCategory.Render, "SetPass Calls Count");
         }

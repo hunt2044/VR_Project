@@ -21,7 +21,13 @@ namespace Bai25.Player
 
         private CharacterController _controller;
         private float _pitch;
+#if UNITY_WEBGL && !UNITY_EDITOR && ENABLE_INPUT_SYSTEM
+        private float _lastPointerChange;
+#endif
         private float _verticalVelocity;
+
+        public bool Inspecting { get; set; }
+        public int LockFrame { get; private set; } = -1;
 
         public Transform CameraTransform => cameraTransform;
 
@@ -45,6 +51,7 @@ namespace Bai25.Player
 
         private void Update()
         {
+            if (Inspecting) return;
             HandleCursorLock();
             HandleLook();
             HandleMovement();
@@ -76,14 +83,22 @@ namespace Bai25.Player
             }
             else if (leftClickPressed && Cursor.lockState != CursorLockMode.Locked)
             {
-                Cursor.lockState = CursorLockMode.Locked;
-                Cursor.visible = false;
+                CaptureCursor();
             }
+        }
+
+        public void CaptureCursor()
+        {
+            LockFrame = Time.frameCount;
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
         }
 
         private void HandleLook()
         {
-            if (Cursor.lockState != CursorLockMode.Locked || cameraTransform == null)
+            // The browser reports a synthetic mouse delta when it recentres the pointer.
+            if (Cursor.lockState != CursorLockMode.Locked || cameraTransform == null ||
+                Time.frameCount - LockFrame <= 3)
             {
                 return;
             }
@@ -92,7 +107,17 @@ namespace Bai25.Player
 #if ENABLE_INPUT_SYSTEM
             if (Mouse.current != null)
             {
-                lookDelta = Mouse.current.delta.ReadValue() * mouseSensitivity;
+                var mouse = Mouse.current;
+                Vector2 delta = mouse.delta.ReadValue();
+#if UNITY_WEBGL && !UNITY_EDITOR
+                // Chromium can deliver a delayed jump to the viewport origin on a button edge.
+                if (mouse.leftButton.wasPressedThisFrame || mouse.leftButton.wasReleasedThisFrame)
+                    _lastPointerChange = Time.unscaledTime;
+                if ((Time.unscaledTime - _lastPointerChange < 0.3f || Time.frameCount - LockFrame < 10) &&
+                    delta.x < 0 && delta.y > 0 && delta.sqrMagnitude > Screen.height * Screen.height * 0.25f)
+                    return;
+#endif
+                lookDelta = delta * mouseSensitivity;
             }
 #else
             lookDelta = new Vector2(Input.GetAxis("Mouse X"), Input.GetAxis("Mouse Y")) * legacyMouseSensitivity;
