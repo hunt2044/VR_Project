@@ -18,6 +18,20 @@ namespace Bai25.Interaction
         private Quaternion _homeRotation;
         private Color[] _originalEmissions;
         private bool _isHighlighted;
+        private bool _isReversedPolarity;
+
+        public bool IsReversedPolarity => _isReversedPolarity;
+
+        public void SetReversedPolarity(bool reversed)
+        {
+            _isReversedPolarity = reversed;
+            RefreshPrompt();
+        }
+
+        public void TogglePolarity()
+        {
+            SetReversedPolarity(!_isReversedPolarity);
+        }
 
         public LabDeviceKind DeviceKind => deviceKind;
         public string PromptText => promptText;
@@ -26,11 +40,15 @@ namespace Bai25.Interaction
             string title = DeviceInspector.DeviceName(deviceKind);
             if (TryGetComponent(out BatteryItem source))
                 title += " " + source.Voltage.ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")) + " V";
-            promptText = title + (deviceKind switch
+            string polHint = (deviceKind == LabDeviceKind.Ammeter || deviceKind == LabDeviceKind.Voltmeter)
+                ? (_isReversedPolarity ? " · Cực: NGƯỢC [R]" : " · Cực: Đúng [R]")
+                : string.Empty;
+            promptText = title + polHint + (deviceKind switch
             {
                 LabDeviceKind.Battery => "   ·   Nhấp để chỉnh   ·   E để lắp   ·   Giữ để kéo",
                 LabDeviceKind.Switch => "   ·   Nhấp để xem   ·   E để đóng hoặc mở",
                 LabDeviceKind.Rheostat => "   ·   Nhấp để chỉnh điện trở",
+                LabDeviceKind.Blackboard => "   ·   E hoặc nhấp để mở bảng bài học",
                 _ when canHoldWithMouse => "   ·   Nhấp để xem   ·   Giữ để kéo",
                 _ => "   ·   Nhấp để xem"
             });

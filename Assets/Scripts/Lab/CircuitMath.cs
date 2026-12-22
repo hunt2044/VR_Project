@@ -21,31 +21,53 @@ namespace Bai25.Lab
             public readonly decimal RheostatVolts;
             public readonly float Brightness;
 
-            internal Reading(decimal volts, decimal resistance)
+            internal Reading(decimal volts, decimal lampOhms, decimal resistance, decimal ratedLampVolts)
             {
-                decimal total = LampResistanceOhms + resistance;
-                Current = CalculateRawCurrent(volts, resistance);
+                decimal total = lampOhms + resistance;
+                Current = CalculateRawCurrent(volts, lampOhms, resistance);
                 // Multiply before dividing to avoid rounding the current at a voltage midpoint.
-                LampVolts = volts * LampResistanceOhms / total;
+                LampVolts = volts * lampOhms / total;
                 RheostatVolts = volts - LampVolts;
-                Brightness = CalculateLampBrightness(Current, true);
+                decimal ratedCurrent = ratedLampVolts / lampOhms;
+                Brightness = CalculateLampBrightness(Current, true, ratedCurrent);
             }
         }
 
         public static Reading Solve(decimal sourceVolts, decimal rheostatOhms, bool closed)
         {
-            if (rheostatOhms < 0m || rheostatOhms > MaxRheostatOhms)
-                throw new ArgumentOutOfRangeException(nameof(rheostatOhms));
             if (sourceVolts < 0m || sourceVolts > VoltmeterMaxScaleVolts)
                 throw new ArgumentOutOfRangeException(nameof(sourceVolts));
 
-            return closed ? new Reading(sourceVolts, rheostatOhms) : default;
+            return Solve(sourceVolts, LampResistanceOhms, rheostatOhms, closed);
+        }
+
+        public static Reading Solve(
+            decimal sourceVolts,
+            decimal lampResistanceOhms,
+            decimal rheostatOhms,
+            bool closed,
+            decimal ratedLampVolts = 6.0m)
+        {
+            if (rheostatOhms < 0m || rheostatOhms > MaxRheostatOhms)
+                throw new ArgumentOutOfRangeException(nameof(rheostatOhms));
+            if (sourceVolts < 0m)
+                throw new ArgumentOutOfRangeException(nameof(sourceVolts));
+            if (lampResistanceOhms <= 0m)
+                throw new ArgumentOutOfRangeException(nameof(lampResistanceOhms));
+
+            return closed ? new Reading(sourceVolts, lampResistanceOhms, rheostatOhms, ratedLampVolts) : default;
         }
 
         public static decimal CalculateRawCurrent(decimal sourceVolts, decimal rheostatOhms = 0m)
         {
+            return CalculateRawCurrent(sourceVolts, LampResistanceOhms, rheostatOhms);
+        }
+
+        public static decimal CalculateRawCurrent(decimal sourceVolts, decimal lampResistanceOhms, decimal rheostatOhms)
+        {
             if (rheostatOhms < 0m) throw new ArgumentOutOfRangeException(nameof(rheostatOhms));
-            return Math.Max(0m, sourceVolts) / (LampResistanceOhms + rheostatOhms);
+            if (lampResistanceOhms <= 0m) throw new ArgumentOutOfRangeException(nameof(lampResistanceOhms));
+            return Math.Max(0m, sourceVolts) / (lampResistanceOhms + rheostatOhms);
         }
 
         public static decimal RoundSetting(decimal value, decimal maximum)
@@ -71,12 +93,17 @@ namespace Bai25.Lab
         /// </summary>
         public static float CalculateLampBrightness(decimal rawCurrentAmps, bool isCircuitClosed)
         {
-            if (!isCircuitClosed || rawCurrentAmps <= 0m)
+            return CalculateLampBrightness(rawCurrentAmps, isCircuitClosed, AmmeterMaxScaleAmps);
+        }
+
+        public static float CalculateLampBrightness(decimal rawCurrentAmps, bool isCircuitClosed, decimal ratedCurrentAmps)
+        {
+            if (!isCircuitClosed || rawCurrentAmps <= 0m || ratedCurrentAmps <= 0m)
             {
                 return 0f;
             }
 
-            decimal normalized = rawCurrentAmps / AmmeterMaxScaleAmps;
+            decimal normalized = rawCurrentAmps / ratedCurrentAmps;
             if (normalized >= 1.0m)
             {
                 return 1f;

@@ -1,0 +1,849 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using Bai25.Interaction;
+using Bai25.Lab;
+using Bai25.Player;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+
+namespace Bai25.UI
+{
+    /// <summary>
+    /// Giao diện kịch bản Bài 25 (8 cảnh, Bảng 25.1 & 25.2, Cấu hình tham số,
+    /// Khung Lời giải động, Gợi ý 3 mức, 3 Câu hỏi cuối bài, Kết quả & Sao, phím N nhảy chặng).
+    /// </summary>
+    public sealed class LessonHUDController : MonoBehaviour
+    {
+        private LabBenchController _bench;
+        private PlayerInteractor _interactor;
+        private FirstPersonController _player;
+        private Lesson25Simulation _sim;
+        private TMP_FontAsset _font;
+
+        // Right-side HUD panel
+        private GameObject _sidePanel;
+        private TMP_Text _stageTitleText;
+        private TMP_Text _teacherPromptText;
+        private TMP_Text _statusText;
+        private TMP_Text _hintText;
+        private Button _recordBtn;
+        private Button _hintBtn;
+        private Button _paramsBtn;
+        private Button _faultConfirmBtn;
+        private Button _faultSkipBtn;
+        private GameObject _faultButtonsRow;
+        private int _currentHintLevel;
+
+        // Solution card
+        private GameObject _solutionCard;
+        private TMP_Text _solutionTitle;
+        private TMP_Text _solutionBody;
+
+        // Tables
+        private readonly Dictionary<ReportCellId, TMP_Text> _cellTexts = new Dictionary<ReportCellId, TMP_Text>();
+        private readonly Dictionary<ReportCellId, Image> _cellBgs = new Dictionary<ReportCellId, Image>();
+        private readonly TMP_Text[] _t1Headers = new TMP_Text[3];
+        private readonly TMP_Text[] _t2Headers = new TMP_Text[2];
+
+        // Modal overlays
+        private GameObject _modalRoot;
+        private TMP_Text _modalTitle;
+        private TMP_Text _modalBody;
+        private Transform _modalContentArea;
+        private LessonParams _draftParams;
+
+        private bool _quizAnsweredCurrent;
+
+        private static readonly Color PanelBg = new Color(0.05f, 0.09f, 0.14f, 0.90f);
+        private static readonly Color CardBg = new Color(0.09f, 0.14f, 0.21f, 0.96f);
+        private static readonly Color AccentGreen = new Color(0.14f, 0.56f, 0.34f, 1f);
+        private static readonly Color AccentBlue = new Color(0.18f, 0.40f, 0.66f, 1f);
+        private static readonly Color AccentAmber = new Color(0.68f, 0.48f, 0.14f, 1f);
+        private static readonly Color CellMissing = new Color(0.38f, 0.32f, 0.10f, 0.95f);
+        private static readonly Color CellDone = new Color(0.12f, 0.34f, 0.22f, 0.95f);
+
+        public void Initialize(LabBenchController bench, PlayerInteractor interactor, FirstPersonController player)
+        {
+            _bench = bench;
+            _interactor = interactor;
+            _player = player;
+            _sim = bench != null ? bench.Lesson : new Lesson25Simulation();
+            _font = TMP_Settings.instance != null ? TMP_Settings.defaultFontAsset : null;
+
+            BuildUI();
+
+            if (_bench != null)
+            {
+                _bench.EvaluationUpdated += OnEvaluationUpdated;
+            }
+            if (_interactor != null)
+            {
+                _interactor.BlackboardInteracted += OnBlackboardInteracted;
+            }
+            if (_sim != null)
+            {
+                _sim.StageChanged += OnStageChanged;
+                _sim.ParamsChanged += RefreshTableHeaders;
+                _sim.CellRecorded += OnCellRecorded;
+            }
+
+            OnStageChanged();
+            RefreshTableHeaders();
+        }
+
+        private void OnDestroy()
+        {
+            if (_bench != null) _bench.EvaluationUpdated -= OnEvaluationUpdated;
+            if (_interactor != null) _interactor.BlackboardInteracted -= OnBlackboardInteracted;
+            if (_sim != null)
+            {
+                _sim.StageChanged -= OnStageChanged;
+                _sim.ParamsChanged -= RefreshTableHeaders;
+                _sim.CellRecorded -= OnCellRecorded;
+            }
+        }
+
+        private void Update()
+        {
+            if (_sim == null) return;
+
+            bool nPressed = false;
+#if ENABLE_INPUT_SYSTEM
+            if (Keyboard.current != null)
+            {
+                nPressed = Keyboard.current.nKey.wasPressedThisFrame;
+            }
+#else
+            nPressed = Input.GetKeyDown(KeyCode.N);
+#endif
+            if (nPressed)
+            {
+                _sim.SkipToNextStage(Time.unscaledTime);
+            }
+        }
+
+        private void OnBlackboardInteracted()
+        {
+            if (_sim.Stage == LessonStage.EnterClass ||
+                _sim.Stage == LessonStage.ConfigureParams ||
+                _sim.Stage == LessonStage.Quiz ||
+                _sim.Stage == LessonStage.Results)
+            {
+                ShowStageModal();
+            }
+            else if (!_sim.AreParamsLocked)
+            {
+                ShowParametersModal();
+            }
+            else
+            {
+                ShowTeacherQuickModal();
+            }
+        }
+
+        private void OnEvaluationUpdated(LiveCircuitEvaluation eval)
+        {
+            if (_statusText != null)
+            {
+                if (eval.IsOverLampRating)
+                {
+                    _statusText.text = "Cảnh báo: Pin > 6 V (vượt định mức đèn). " + eval.StatusMessage;
+                    _statusText.color = new Color(1f, 0.72f, 0.35f);
+                }
+                else
+                {
+                    _statusText.text = eval.StatusMessage;
+                    _statusText.color = eval.CanRecord ? new Color(0.55f, 0.96f, 0.68f) : new Color(0.95f, 0.85f, 0.55f);
+                }
+            }
+
+            if (_recordBtn != null)
+            {
+                _recordBtn.interactable = eval.CanRecord;
+            }
+
+            if (_faultConfirmBtn != null && _sim.Stage == LessonStage.Stage3FaultFinding)
+            {
+                _faultConfirmBtn.interactable = _sim.IsCurrentFaultFixed(_bench.BuildSnapshot(), eval);
+            }
+        }
+
+        private void OnCellRecorded(ReportCellId cellId, decimal value, SolutionEntry solution)
+        {
+            if (_cellTexts.TryGetValue(cellId, out TMP_Text txt))
+            {
+                bool isCurrent = cellId <= ReportCellId.I_B2_Pos2;
+                txt.text = isCurrent ? $"{LessonFormat.Amps(value)} A" : $"{LessonFormat.Volts(value)} V";
+            }
+
+            if (_cellBgs.TryGetValue(cellId, out Image bg))
+            {
+                bg.color = CellDone;
+            }
+
+            if (_sim.Params.SolutionMode == SolutionDisplayMode.AfterEachCell)
+            {
+                ShowSolutionCard(solution);
+            }
+        }
+
+        private void OnStageChanged()
+        {
+            _currentHintLevel = 0;
+            if (_hintText != null) _hintText.text = string.Empty;
+
+            if (_faultButtonsRow != null)
+            {
+                _faultButtonsRow.SetActive(_sim.Stage == LessonStage.Stage3FaultFinding);
+            }
+            if (_recordBtn != null)
+            {
+                _recordBtn.gameObject.SetActive(_sim.Stage == LessonStage.Stage1Guided || _sim.Stage == LessonStage.Stage2Independent);
+            }
+            if (_paramsBtn != null)
+            {
+                _paramsBtn.interactable = !_sim.AreParamsLocked;
+            }
+
+            if (_sim.Stage == LessonStage.Stage3FaultFinding && _bench != null)
+            {
+                var preset = _sim.GetCurrentFaultPreset();
+                if (preset != null)
+                {
+                    _bench.ApplyFaultPreset(preset);
+                }
+            }
+
+            UpdateStagePromptText();
+
+            if (_sim.Stage == LessonStage.EnterClass ||
+                _sim.Stage == LessonStage.ConfigureParams ||
+                _sim.Stage == LessonStage.Quiz ||
+                _sim.Stage == LessonStage.Results)
+            {
+                ShowStageModal();
+            }
+            else
+            {
+                HideModal();
+            }
+
+            _bench?.RefreshCircuit();
+        }
+
+        private void UpdateStagePromptText()
+        {
+            if (_stageTitleText == null || _teacherPromptText == null) return;
+
+            switch (_sim.Stage)
+            {
+                case LessonStage.EnterClass:
+                    _stageTitleText.text = "Cảnh 0: Vào lớp (KHTN 8 – Bài 25)";
+                    _teacherPromptText.text = "Đi tới bảng đen và bấm [E] (hoặc bấm nút trên bảng) để bắt đầu tiết học.";
+                    break;
+                case LessonStage.InspectEquipment:
+                    _stageTitleText.text = $"Cảnh 1: Kiểm kê dụng cụ ({_sim.InspectedDevices.Count}/5)";
+                    _teacherPromptText.text = "Hãy nhìn vào đủ 5 loại dụng cụ trên bàn: Pin, Công tắc K, Ampe kế, Vôn kế, Đèn Đ.";
+                    break;
+                case LessonStage.ConfigureParams:
+                    _stageTitleText.text = "Cảnh 2: Cấu hình tham số";
+                    _teacherPromptText.text = "Kiểm tra tham số bài thí nghiệm và bấm \"Bắt đầu thí nghiệm\".";
+                    break;
+                case LessonStage.Stage1Guided:
+                    decimal u0 = _sim.Params.BatteryVolts[0];
+                    _stageTitleText.text = "Chặng 1: Làm theo hướng dẫn";
+                    _teacherPromptText.text =
+                        $"Dùng pin {LessonFormat.Volts(u0)} V. Mắc Ampe kế ở A(1) (dây nối ở A(2)), đóng K [E], bấm [Tab] rồi bấm \"Ghi số đo\". Sau đó mở K, đổi sang A(2) và ghi tiếp.";
+                    break;
+                case LessonStage.Stage2Independent:
+                    _stageTitleText.text = $"Chặng 2: Tự làm ({_sim.RecordedValues.Count}/10 ô)";
+                    _teacherPromptText.text =
+                        "Đo tiếp các mức pin còn lại ở Bảng 25.1; sau đó lắp Vôn kế vào V•NGUỒN và V•ĐÈN cho 2 mức pin của Bảng 25.2.";
+                    break;
+                case LessonStage.Stage3FaultFinding:
+                    var preset = _sim.GetCurrentFaultPreset();
+                    _stageTitleText.text = $"Chặng 3: Tìm lỗi ({_sim.CurrentFaultIndex + 1}/4)";
+                    _teacherPromptText.text = preset != null
+                        ? $"{preset.Title}\nHiện tượng: {preset.SymptomText}\nSửa xong bấm [Tab] → \"Xác nhận đã sửa\"."
+                        : "Hoàn thành Chặng 3.";
+                    break;
+                case LessonStage.Quiz:
+                    _stageTitleText.text = "Chặng 6: Câu hỏi cuối bài";
+                    _teacherPromptText.text = "Trả lời 3 câu trắc nghiệm trên bảng đen.";
+                    break;
+                case LessonStage.Results:
+                    _stageTitleText.text = "Cảnh 7: Kết quả tiết thực hành";
+                    _teacherPromptText.text = "Xem điểm số, nhận xét và bấm vào từng ô bảng để xem lại lời giải.";
+                    break;
+            }
+        }
+
+        private void RefreshTableHeaders()
+        {
+            if (_sim == null) return;
+            for (int i = 0; i < 3; i++)
+            {
+                if (_t1Headers[i] != null)
+                {
+                    _t1Headers[i].text = $"{LessonFormat.Volts(_sim.Params.BatteryVolts[i])} V";
+                }
+            }
+            if (_t2Headers[0] != null)
+            {
+                _t2Headers[0].text = $"{LessonFormat.Volts(_sim.Params.BatteryVolts[_sim.Params.VoltageBatteryIndexA])} V";
+            }
+            if (_t2Headers[1] != null)
+            {
+                _t2Headers[1].text = $"{LessonFormat.Volts(_sim.Params.BatteryVolts[_sim.Params.VoltageBatteryIndexB])} V";
+            }
+        }
+
+        private void OnRecordClicked()
+        {
+            if (_sim.CommitCurrentMeasurement(out SolutionEntry? sol, Time.unscaledTime))
+            {
+                UpdateStagePromptText();
+                _bench?.RefreshCircuit();
+            }
+        }
+
+        private void OnHintClicked()
+        {
+            _sim.RegisterHintUsed();
+            _currentHintLevel = (_currentHintLevel % 3) + 1;
+
+            if (_sim.Stage == LessonStage.Stage3FaultFinding)
+            {
+                var p = _sim.GetCurrentFaultPreset();
+                if (p != null && _hintText != null)
+                {
+                    _hintText.text = _currentHintLevel == 1 ? $"Gợi ý 1: {p.HintLevel1}" :
+                                     _currentHintLevel == 2 ? $"Gợi ý 2: Em thử nhìn kỹ {p.HintLevel2Device}." :
+                                                              $"Gợi ý 3: {p.HintLevel3Action}";
+                }
+                return;
+            }
+
+            if (_hintText != null)
+            {
+                _hintText.text = _currentHintLevel == 1
+                    ? "Gợi ý 1: Mở K [E] trước khi đổi pin hoặc di chuyển dụng cụ. Chốt (+) luôn hướng về cực (+) pin."
+                    : _currentHintLevel == 2
+                        ? "Gợi ý 2: Kiểm tra dây nối đã bắc qua ô A còn lại chưa, và Vôn kế đã đặt đúng V•NGUỒN hay V•ĐÈN chưa."
+                        : "Gợi ý 3: Đóng K [E], đợi số đo hiện rõ trên đồng hồ rồi bấm [Tab] → \"Ghi số đo\".";
+            }
+        }
+
+        private void OnFaultConfirmClicked()
+        {
+            if (_bench == null) return;
+            if (_sim.ConfirmFaultFixed(_bench.BuildSnapshot(), _sim.LatestEvaluation, out SolutionEntry? sol))
+            {
+                if (sol.HasValue) ShowSolutionCard(sol.Value);
+                if (_sim.Stage == LessonStage.Stage3FaultFinding)
+                {
+                    var next = _sim.GetCurrentFaultPreset();
+                    if (next != null) _bench.ApplyFaultPreset(next);
+                }
+                UpdateStagePromptText();
+            }
+        }
+
+        private void OnFaultSkipClicked()
+        {
+            _sim.SkipCurrentFault();
+            if (_sim.Stage == LessonStage.Stage3FaultFinding && _bench != null)
+            {
+                var next = _sim.GetCurrentFaultPreset();
+                if (next != null) _bench.ApplyFaultPreset(next);
+            }
+            UpdateStagePromptText();
+        }
+
+        private void ShowSolutionCard(SolutionEntry entry)
+        {
+            if (_solutionCard == null) return;
+            _solutionCard.SetActive(true);
+            if (_solutionTitle != null) _solutionTitle.text = $"Lời giải: {entry.Title}";
+            if (_solutionBody != null) _solutionBody.text = entry.FormatThreeLines();
+        }
+
+        private void ShowStageModal()
+        {
+            if (_modalRoot == null) return;
+            ClearModalContent();
+            _modalRoot.SetActive(true);
+            UnlockCursorForUI();
+
+            switch (_sim.Stage)
+            {
+                case LessonStage.EnterClass:
+                    _modalTitle.text = "KHTN 8 – BÀI 25: ĐO CƯỜNG ĐỘ DÒNG ĐIỆN VÀ HIỆU ĐIỆN THẾ";
+                    _modalBody.text =
+                        "Cô giáo: \"Chào các em. Hôm nay lớp mình thực hành đo cường độ dòng điện và hiệu điện thế. " +
+                        "Em sẽ qua ba chặng: làm theo hướng dẫn, tự làm, rồi tìm lỗi.\"\n\n" +
+                        "Phím tắt: WASD di chuyển | E tương tác | Giữ chuột trái kéo/thả | R xoay cực | Tab bật/tắt chuột | N nhảy chặng.";
+                    AddModalButton("Bắt đầu tiết học", AccentGreen, new Vector2(0.32f, 0.08f), new Vector2(0.68f, 0.22f), () =>
+                    {
+                        _sim.StartClass();
+                    });
+                    break;
+
+                case LessonStage.ConfigureParams:
+                    ShowParametersModal();
+                    break;
+
+                case LessonStage.Quiz:
+                    BuildQuizModalContent();
+                    break;
+
+                case LessonStage.Results:
+                    BuildResultsModalContent();
+                    break;
+            }
+        }
+
+        private void ShowTeacherQuickModal()
+        {
+            ClearModalContent();
+            _modalRoot.SetActive(true);
+            UnlockCursorForUI();
+            _modalTitle.text = "NHIỆM VỤ HIỆN TẠI – BÀI 25";
+            _modalBody.text = _teacherPromptText != null ? _teacherPromptText.text : string.Empty;
+            AddModalButton("Đóng & Tiếp tục", AccentBlue, new Vector2(0.35f, 0.08f), new Vector2(0.65f, 0.22f), HideModal);
+        }
+
+        private void ShowParametersModal()
+        {
+            ClearModalContent();
+            _modalRoot.SetActive(true);
+            UnlockCursorForUI();
+            _draftParams = _sim.Params.Clone();
+
+            _modalTitle.text = "CẤU HÌNH THAM SỐ THÍ NGHIỆM (BÀI 25)";
+            _modalBody.text = "Chỉnh các tham số của thí nghiệm (chỉ chỉnh được trước Chặng 1):";
+
+            TMP_Text errText = CreateText("ParamError", _modalContentArea, string.Empty, 16, Color.red, TextAlignmentOptions.Center);
+            SetRect(errText.rectTransform, new Vector2(0.04f, 0.14f), new Vector2(0.96f, 0.22f));
+
+            void RefreshDraftUi()
+            {
+                ClearChildren(_modalContentArea, keepName: "ParamError");
+                BuildParamRow(_modalContentArea, 0.84f,
+                    $"Pin U1/U2/U3: {LessonFormat.Volts(_draftParams.BatteryVolts[0])} / {LessonFormat.Volts(_draftParams.BatteryVolts[1])} / {LessonFormat.Volts(_draftParams.BatteryVolts[2])} V",
+                    "Pin càng lớn thì hiệu điện thế giữa hai cực càng lớn.",
+                    "U3 -1,5", () => { _draftParams.BatteryVolts[2] = Mathf.Max(4.5f, (float)_draftParams.BatteryVolts[2] - 1.5f) is float f ? (decimal)f : 6m; RefreshDraftUi(); },
+                    "U3 +1,5", () => { _draftParams.BatteryVolts[2] = Mathf.Min(9.0f, (float)_draftParams.BatteryVolts[2] + 1.5f) is float f ? (decimal)f : 6m; RefreshDraftUi(); });
+
+                BuildParamRow(_modalContentArea, 0.68f,
+                    $"Điện trở bóng đèn R = {LessonFormat.Ohms(_draftParams.LampResistanceOhms)} Ω",
+                    "Với cùng một pin, R càng lớn thì dòng điện càng nhỏ, đèn càng tối.",
+                    "R -1 Ω", () => { _draftParams.LampResistanceOhms = Math.Max(6m, _draftParams.LampResistanceOhms - 1m); RefreshDraftUi(); },
+                    "R +1 Ω", () => { _draftParams.LampResistanceOhms = Math.Min(24m, _draftParams.LampResistanceOhms + 1m); RefreshDraftUi(); });
+
+                BuildParamRow(_modalContentArea, 0.52f,
+                    $"Thang Ampe kế: 0 – {LessonFormat.Volts(_draftParams.AmmeterMaxAmps)} A | Vôn kế: 0 – {LessonFormat.Volts(_draftParams.VoltmeterMaxVolts)} V",
+                    "Chọn thang lớn hơn dòng/áp cần đo; vượt thang sẽ không ghi được.",
+                    "Đổi thang A", () => { _draftParams.AmmeterMaxAmps = _draftParams.AmmeterMaxAmps == 0.6m ? 3.0m : 0.6m; RefreshDraftUi(); },
+                    "Đổi thang V", () => { _draftParams.VoltmeterMaxVolts = _draftParams.VoltmeterMaxVolts == 7.5m ? 15.0m : 7.5m; RefreshDraftUi(); });
+
+                BuildParamRow(_modalContentArea, 0.36f,
+                    $"Bảng 25.2 đo: Pin {_draftParams.VoltageBatteryIndexA + 1} & Pin {_draftParams.VoltageBatteryIndexB + 1} | Lời giải: {(_draftParams.SolutionMode == SolutionDisplayMode.AfterEachCell ? "Sau mỗi ô" : "Cuối bài")}",
+                    "Chọn 2 mức pin để so sánh U nguồn và U đèn; chọn thời điểm hiện Lời giải.",
+                    "Đổi 2 pin", () =>
+                    {
+                        if (_draftParams.VoltageBatteryIndexB == 1) _draftParams.VoltageBatteryIndexB = 2;
+                        else { _draftParams.VoltageBatteryIndexA = 0; _draftParams.VoltageBatteryIndexB = 1; }
+                        RefreshDraftUi();
+                    },
+                    "Chế độ Lời giải", () =>
+                    {
+                        _draftParams.SolutionMode = _draftParams.SolutionMode == SolutionDisplayMode.AfterEachCell
+                            ? SolutionDisplayMode.AtEnd : SolutionDisplayMode.AfterEachCell;
+                        RefreshDraftUi();
+                    });
+
+                bool valid = _draftParams.Validate(out string err);
+                errText.text = valid ? string.Empty : err;
+
+                Button resetBtn = CreateButton("ResetParamsBtn", _modalContentArea, "Khôi phục mặc định", AccentAmber, _font, 16);
+                SetRect(resetBtn.GetComponent<RectTransform>(), new Vector2(0.12f, 0.01f), new Vector2(0.45f, 0.12f));
+                resetBtn.onClick.AddListener(() => { _draftParams.ResetDefaults(); RefreshDraftUi(); });
+
+                Button startBtn = CreateButton("StartExpBtn", _modalContentArea, "Bắt đầu thí nghiệm", AccentGreen, _font, 18);
+                SetRect(startBtn.GetComponent<RectTransform>(), new Vector2(0.55f, 0.01f), new Vector2(0.88f, 0.12f));
+                startBtn.interactable = valid;
+                startBtn.onClick.AddListener(() =>
+                {
+                    if (_sim.ApplyParameters(_draftParams, out string e))
+                    {
+                        _bench?.ApplyLessonParameters(_sim.Params);
+                        _sim.StartExperiment(Time.unscaledTime, out _);
+                    }
+                    else
+                    {
+                        errText.text = e;
+                    }
+                });
+            }
+
+            RefreshDraftUi();
+        }
+
+        private void BuildParamRow(
+            Transform parent,
+            float yTop,
+            string title,
+            string note,
+            string btnALabel,
+            Action onBtnA,
+            string btnBLabel,
+            Action onBtnB)
+        {
+            TMP_Text t = CreateText("Title", parent, $"{title}\n<size=13><color=#B8C8DC>{note}</color></size>", 16, Color.white, TextAlignmentOptions.Left);
+            SetRect(t.rectTransform, new Vector2(0.04f, yTop - 0.13f), new Vector2(0.62f, yTop));
+
+            Button bA = CreateButton("BtnA", parent, btnALabel, AccentBlue, _font, 14);
+            SetRect(bA.GetComponent<RectTransform>(), new Vector2(0.64f, yTop - 0.11f), new Vector2(0.79f, yTop - 0.02f));
+            bA.onClick.AddListener(() => onBtnA());
+
+            Button bB = CreateButton("BtnB", parent, btnBLabel, AccentBlue, _font, 14);
+            SetRect(bB.GetComponent<RectTransform>(), new Vector2(0.81f, yTop - 0.11f), new Vector2(0.96f, yTop - 0.02f));
+            bB.onClick.AddListener(() => onBtnB());
+        }
+
+        private void BuildQuizModalContent()
+        {
+            QuizQuestion q = _sim.GetCurrentQuizQuestion();
+            if (q == null)
+            {
+                HideModal();
+                return;
+            }
+
+            _quizAnsweredCurrent = false;
+            _modalTitle.text = $"CÂU HỎI CUỐI BÀI ({_sim.CurrentQuizIndex + 1}/3)";
+            _modalBody.text = q.Prompt;
+
+            TMP_Text feedback = CreateText("QuizFeedback", _modalContentArea, string.Empty, 16, new Color(0.55f, 0.96f, 0.68f), TextAlignmentOptions.Left);
+            SetRect(feedback.rectTransform, new Vector2(0.06f, 0.04f), new Vector2(0.94f, 0.22f));
+
+            for (int i = 0; i < q.Options.Length; i++)
+            {
+                int idx = i;
+                float yMax = 0.92f - i * 0.18f;
+                Button optBtn = CreateButton($"Option_{i}", _modalContentArea, q.Options[i], AccentBlue, _font, 16);
+                SetRect(optBtn.GetComponent<RectTransform>(), new Vector2(0.06f, yMax - 0.14f), new Vector2(0.94f, yMax));
+                optBtn.onClick.AddListener(() =>
+                {
+                    if (_quizAnsweredCurrent) return;
+                    _quizAnsweredCurrent = true;
+                    _sim.AnswerCurrentQuiz(idx, Time.unscaledTime, out bool ok, out string exp);
+                    feedback.text = (ok ? "✓ Chính xác! " : "✗ Chưa đúng. ") + exp;
+                    feedback.color = ok ? new Color(0.55f, 0.96f, 0.68f) : new Color(1f, 0.65f, 0.45f);
+
+                    if (_sim.Stage == LessonStage.Quiz)
+                    {
+                        Button nextBtn = CreateButton("NextQ", _modalContentArea, "Câu tiếp theo →", AccentGreen, _font, 16);
+                        SetRect(nextBtn.GetComponent<RectTransform>(), new Vector2(0.68f, 0.02f), new Vector2(0.94f, 0.14f));
+                        nextBtn.onClick.AddListener(ShowStageModal);
+                    }
+                });
+            }
+        }
+
+        private void BuildResultsModalContent()
+        {
+            var score = _sim.CalculateScore();
+            string stars = new string('★', score.Stars) + new string('☆', 3 - score.Stars);
+            string praise = score.TotalScore >= 85
+                ? "Xuất sắc! Em đã làm đủ hai bảng và sửa hết lỗi."
+                : score.TotalScore >= 60
+                    ? "Khá tốt! Em đã nắm được cách đo I và U."
+                    : "Em đã hoàn thành tiết thực hành. Hãy chơi lại để cải thiện điểm nhé.";
+
+            _modalTitle.text = $"KẾT QUẢ BÀI 25: {score.TotalScore}/100 ĐIỂM  ({stars})";
+            _modalBody.text =
+                $"{praise}\n" +
+                $"• Bảng kết quả: {score.TableScore}/40 | Tìm lỗi: {score.FaultScore}/24 | Trắc nghiệm: {score.QuizScore}/18 | Không gợi ý: {score.NoHintBonus}/10 | Tốc độ: {score.SpeedBonus}/8\n" +
+                "Nhận xét 1: Trong mạch nối tiếp, cường độ dòng điện như nhau tại mọi điểm.\n" +
+                "Nhận xét 2: Pin có U càng lớn thì I càng mạnh, đèn càng sáng; hiệu điện thế hai đầu đèn bằng U nguồn.";
+
+            TMP_Text detailText = CreateText("StepsList", _modalContentArea,
+                "Bấm \"Xem lời giải từng bước\" hoặc bấm từng ô ở bảng bên phải để xem chi tiết.",
+                14, new Color(0.88f, 0.94f, 1f), TextAlignmentOptions.TopLeft);
+            SetRect(detailText.rectTransform, new Vector2(0.04f, 0.18f), new Vector2(0.96f, 0.95f));
+
+            Button viewStepsBtn = CreateButton("ViewSolutionsBtn", _modalContentArea, "Xem lời giải từng bước", AccentBlue, _font, 16);
+            SetRect(viewStepsBtn.GetComponent<RectTransform>(), new Vector2(0.06f, 0.02f), new Vector2(0.42f, 0.14f));
+            viewStepsBtn.onClick.AddListener(() =>
+            {
+                var sb = new StringBuilder();
+                foreach (ReportCellId id in Enum.GetValues(typeof(ReportCellId)))
+                {
+                    if (id != ReportCellId.None && _sim.TryGetSolutionForCell(id, out SolutionEntry s))
+                    {
+                        sb.Append("• ").Append(s.Title).Append(": ").AppendLine(s.Calculation);
+                    }
+                }
+                detailText.text = sb.Length > 0 ? sb.ToString() : "Chưa có ô nào được ghi (bạn đã nhảy nhanh qua chặng).";
+            });
+
+            Button closeBtn = CreateButton("CloseResultsBtn", _modalContentArea, "Đóng", AccentBlue, _font, 16);
+            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(0.45f, 0.02f), new Vector2(0.68f, 0.14f));
+            closeBtn.onClick.AddListener(HideModal);
+
+            Button replayBtn = CreateButton("ReplayBtn", _modalContentArea, "Chơi lại", AccentGreen, _font, 16);
+            SetRect(replayBtn.GetComponent<RectTransform>(), new Vector2(0.71f, 0.02f), new Vector2(0.94f, 0.14f));
+            replayBtn.onClick.AddListener(() =>
+            {
+                foreach (var kv in _cellTexts) kv.Value.text = "--";
+                foreach (var kv in _cellBgs) kv.Value.color = CellMissing;
+                _sim.ResetAll(Time.unscaledTime);
+            });
+        }
+
+        private void HideModal()
+        {
+            if (_modalRoot != null) _modalRoot.SetActive(false);
+        }
+
+        private void ClearModalContent()
+        {
+            if (_modalContentArea == null) return;
+            for (int i = _modalContentArea.childCount - 1; i >= 0; i--)
+            {
+                Destroy(_modalContentArea.GetChild(i).gameObject);
+            }
+        }
+
+        private static void ClearChildren(Transform root, string keepName)
+        {
+            for (int i = root.childCount - 1; i >= 0; i--)
+            {
+                var child = root.GetChild(i).gameObject;
+                if (child.name != keepName) Destroy(child);
+            }
+        }
+
+        private static void UnlockCursorForUI()
+        {
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+
+        private void BuildUI()
+        {
+            // Panel nhiệm vụ & bảng kết quả bên phải
+            _sidePanel = CreatePanel("LessonSidePanel", transform, PanelBg);
+            RectTransform sideRt = _sidePanel.GetComponent<RectTransform>();
+            SetRect(sideRt, new Vector2(0.69f, 0.04f), new Vector2(0.99f, 0.96f));
+
+            _stageTitleText = CreateText("StageTitle", _sidePanel.transform, "BÀI 25", 17, new Color(1f, 0.86f, 0.35f), TextAlignmentOptions.Left);
+            SetRect(_stageTitleText.rectTransform, new Vector2(0.04f, 0.92f), new Vector2(0.96f, 0.98f));
+
+            _teacherPromptText = CreateText("TeacherPrompt", _sidePanel.transform, string.Empty, 14, Color.white, TextAlignmentOptions.TopLeft);
+            SetRect(_teacherPromptText.rectTransform, new Vector2(0.04f, 0.78f), new Vector2(0.96f, 0.91f));
+
+            _statusText = CreateText("StatusText", _sidePanel.transform, string.Empty, 13, new Color(0.95f, 0.85f, 0.55f), TextAlignmentOptions.TopLeft);
+            SetRect(_statusText.rectTransform, new Vector2(0.04f, 0.70f), new Vector2(0.96f, 0.77f));
+
+            // Nút hành động
+            _recordBtn = CreateButton("RecordMeasureBtn", _sidePanel.transform, "Ghi số đo", AccentGreen, _font, 15);
+            SetRect(_recordBtn.GetComponent<RectTransform>(), new Vector2(0.04f, 0.62f), new Vector2(0.42f, 0.68f));
+            _recordBtn.onClick.AddListener(OnRecordClicked);
+            _recordBtn.interactable = false;
+
+            _hintBtn = CreateButton("HintBtn", _sidePanel.transform, "Gợi ý", AccentAmber, _font, 14);
+            SetRect(_hintBtn.GetComponent<RectTransform>(), new Vector2(0.44f, 0.62f), new Vector2(0.69f, 0.68f));
+            _hintBtn.onClick.AddListener(OnHintClicked);
+
+            _paramsBtn = CreateButton("ParamsBtn", _sidePanel.transform, "Tham số", AccentBlue, _font, 14);
+            SetRect(_paramsBtn.GetComponent<RectTransform>(), new Vector2(0.71f, 0.62f), new Vector2(0.96f, 0.68f));
+            _paramsBtn.onClick.AddListener(ShowParametersModal);
+
+            _faultButtonsRow = new GameObject("FaultButtonsRow");
+            _faultButtonsRow.transform.SetParent(_sidePanel.transform, false);
+            RectTransform fRt = _faultButtonsRow.AddComponent<RectTransform>();
+            SetRect(fRt, new Vector2(0.04f, 0.62f), new Vector2(0.96f, 0.68f));
+            _faultConfirmBtn = CreateButton("ConfirmFaultBtn", _faultButtonsRow.transform, "Xác nhận đã sửa", AccentGreen, _font, 14);
+            SetRect(_faultConfirmBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.60f, 1f));
+            _faultConfirmBtn.onClick.AddListener(OnFaultConfirmClicked);
+            _faultSkipBtn = CreateButton("SkipFaultBtn", _faultButtonsRow.transform, "Bỏ qua", AccentAmber, _font, 14);
+            SetRect(_faultSkipBtn.GetComponent<RectTransform>(), new Vector2(0.63f, 0f), new Vector2(1f, 1f));
+            _faultSkipBtn.onClick.AddListener(OnFaultSkipClicked);
+            _faultButtonsRow.SetActive(false);
+
+            _hintText = CreateText("HintText", _sidePanel.transform, string.Empty, 13, new Color(1f, 0.90f, 0.50f), TextAlignmentOptions.TopLeft);
+            SetRect(_hintText.rectTransform, new Vector2(0.04f, 0.54f), new Vector2(0.96f, 0.61f));
+
+            // Bảng 25.1
+            TMP_Text t1Title = CreateText("T1Title", _sidePanel.transform, "Bảng 25.1: Cường độ dòng điện I (A)", 14, Color.white, TextAlignmentOptions.Left);
+            SetRect(t1Title.rectTransform, new Vector2(0.04f, 0.49f), new Vector2(0.96f, 0.53f));
+            BuildTable251(_sidePanel.transform);
+
+            // Bảng 25.2
+            TMP_Text t2Title = CreateText("T2Title", _sidePanel.transform, "Bảng 25.2: Hiệu điện thế U (V)", 14, Color.white, TextAlignmentOptions.Left);
+            SetRect(t2Title.rectTransform, new Vector2(0.04f, 0.25f), new Vector2(0.96f, 0.29f));
+            BuildTable252(_sidePanel.transform);
+
+            // Khung Lời giải (góc dưới trái)
+            _solutionCard = CreatePanel("SolutionCard", transform, CardBg);
+            SetRect(_solutionCard.GetComponent<RectTransform>(), new Vector2(0.02f, 0.04f), new Vector2(0.46f, 0.24f));
+            _solutionTitle = CreateText("SolTitle", _solutionCard.transform, "Lời giải", 15, new Color(0.55f, 0.96f, 0.68f), TextAlignmentOptions.Left);
+            SetRect(_solutionTitle.rectTransform, new Vector2(0.04f, 0.72f), new Vector2(0.82f, 0.95f));
+            _solutionBody = CreateText("SolBody", _solutionCard.transform, string.Empty, 13, Color.white, TextAlignmentOptions.TopLeft);
+            SetRect(_solutionBody.rectTransform, new Vector2(0.04f, 0.06f), new Vector2(0.96f, 0.70f));
+            Button closeSol = CreateButton("CloseSol", _solutionCard.transform, "×", AccentBlue, _font, 15);
+            SetRect(closeSol.GetComponent<RectTransform>(), new Vector2(0.88f, 0.74f), new Vector2(0.97f, 0.94f));
+            closeSol.onClick.AddListener(() => _solutionCard.SetActive(false));
+            _solutionCard.SetActive(false);
+
+            // Modal overlay (Cảnh 0, 2, 6, 7)
+            _modalRoot = CreatePanel("LessonModal", transform, new Color(0.03f, 0.05f, 0.09f, 0.88f));
+            SetRect(_modalRoot.GetComponent<RectTransform>(), Vector2.zero, Vector2.one);
+            GameObject card = CreatePanel("ModalCard", _modalRoot.transform, CardBg);
+            SetRect(card.GetComponent<RectTransform>(), new Vector2(0.16f, 0.12f), new Vector2(0.84f, 0.88f));
+
+            _modalTitle = CreateText("ModalTitle", card.transform, string.Empty, 22, new Color(1f, 0.86f, 0.35f), TextAlignmentOptions.Center);
+            SetRect(_modalTitle.rectTransform, new Vector2(0.04f, 0.86f), new Vector2(0.96f, 0.96f));
+            _modalBody = CreateText("ModalBody", card.transform, string.Empty, 16, Color.white, TextAlignmentOptions.TopLeft);
+            SetRect(_modalBody.rectTransform, new Vector2(0.05f, 0.66f), new Vector2(0.95f, 0.85f));
+
+            GameObject area = new GameObject("ModalContentArea");
+            area.transform.SetParent(card.transform, false);
+            RectTransform areaRt = area.AddComponent<RectTransform>();
+            SetRect(areaRt, new Vector2(0.03f, 0.04f), new Vector2(0.97f, 0.65f));
+            _modalContentArea = area.transform;
+            _modalRoot.SetActive(false);
+        }
+
+        private void BuildTable251(Transform parent)
+        {
+            string[] cols = { "Vị trí", "1,5 V", "3,0 V", "6,0 V" };
+            for (int c = 0; c < 4; c++)
+            {
+                float xMin = 0.04f + c * 0.23f;
+                TMP_Text h = CreateCellBox(parent, cols[c], new Vector2(xMin, 0.43f), new Vector2(xMin + 0.22f, 0.48f), AccentBlue, out _);
+                if (c > 0) _t1Headers[c - 1] = h;
+            }
+
+            CreateCellBox(parent, "Vị trí (1)", new Vector2(0.04f, 0.37f), new Vector2(0.26f, 0.42f), CardBg, out _);
+            CreateReportCell(parent, ReportCellId.I_B0_Pos1, new Vector2(0.27f, 0.37f), new Vector2(0.49f, 0.42f));
+            CreateReportCell(parent, ReportCellId.I_B1_Pos1, new Vector2(0.50f, 0.37f), new Vector2(0.72f, 0.42f));
+            CreateReportCell(parent, ReportCellId.I_B2_Pos1, new Vector2(0.73f, 0.37f), new Vector2(0.95f, 0.42f));
+
+            CreateCellBox(parent, "Vị trí (2)", new Vector2(0.04f, 0.31f), new Vector2(0.26f, 0.36f), CardBg, out _);
+            CreateReportCell(parent, ReportCellId.I_B0_Pos2, new Vector2(0.27f, 0.31f), new Vector2(0.49f, 0.36f));
+            CreateReportCell(parent, ReportCellId.I_B1_Pos2, new Vector2(0.50f, 0.31f), new Vector2(0.72f, 0.36f));
+            CreateReportCell(parent, ReportCellId.I_B2_Pos2, new Vector2(0.73f, 0.31f), new Vector2(0.95f, 0.36f));
+        }
+
+        private void BuildTable252(Transform parent)
+        {
+            string[] cols = { "Điểm đo", "1,5 V", "3,0 V" };
+            for (int c = 0; c < 3; c++)
+            {
+                float xMin = 0.04f + c * 0.305f;
+                TMP_Text h = CreateCellBox(parent, cols[c], new Vector2(xMin, 0.19f), new Vector2(xMin + 0.295f, 0.24f), AccentBlue, out _);
+                if (c > 0) _t2Headers[c - 1] = h;
+            }
+
+            CreateCellBox(parent, "U nguồn", new Vector2(0.04f, 0.12f), new Vector2(0.335f, 0.18f), CardBg, out _);
+            CreateReportCell(parent, ReportCellId.U_A_Source, new Vector2(0.345f, 0.12f), new Vector2(0.64f, 0.18f));
+            CreateReportCell(parent, ReportCellId.U_B_Source, new Vector2(0.65f, 0.12f), new Vector2(0.945f, 0.18f));
+
+            CreateCellBox(parent, "U đèn", new Vector2(0.04f, 0.05f), new Vector2(0.335f, 0.11f), CardBg, out _);
+            CreateReportCell(parent, ReportCellId.U_A_Lamp, new Vector2(0.345f, 0.05f), new Vector2(0.64f, 0.11f));
+            CreateReportCell(parent, ReportCellId.U_B_Lamp, new Vector2(0.65f, 0.05f), new Vector2(0.945f, 0.11f));
+        }
+
+        private void CreateReportCell(Transform parent, ReportCellId cellId, Vector2 min, Vector2 max)
+        {
+            TMP_Text txt = CreateCellBox(parent, "--", min, max, CellMissing, out GameObject box);
+            _cellTexts[cellId] = txt;
+            _cellBgs[cellId] = box.GetComponent<Image>();
+
+            Button btn = box.AddComponent<Button>();
+            btn.onClick.AddListener(() =>
+            {
+                if (_sim.TryGetSolutionForCell(cellId, out SolutionEntry entry))
+                {
+                    ShowSolutionCard(entry);
+                }
+            });
+        }
+
+        private TMP_Text CreateCellBox(Transform parent, string label, Vector2 min, Vector2 max, Color bg, out GameObject box)
+        {
+            box = CreatePanel("Cell", parent, bg);
+            SetRect(box.GetComponent<RectTransform>(), min, max);
+            TMP_Text txt = CreateText("Text", box.transform, label, 13, Color.white, TextAlignmentOptions.Center);
+            SetRect(txt.rectTransform, Vector2.zero, Vector2.one);
+            txt.raycastTarget = false;
+            return txt;
+        }
+
+        private void AddModalButton(string label, Color bg, Vector2 min, Vector2 max, Action onClick)
+        {
+            Button btn = CreateButton("ModalBtn", _modalContentArea, label, bg, _font, 18);
+            SetRect(btn.GetComponent<RectTransform>(), min, max);
+            btn.onClick.AddListener(() => onClick());
+        }
+
+        private static GameObject CreatePanel(string name, Transform parent, Color color)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<RectTransform>();
+            go.AddComponent<Image>().color = color;
+            return go;
+        }
+
+        private TMP_Text CreateText(string name, Transform parent, string text, float size, Color color, TextAlignmentOptions align)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<RectTransform>();
+            var tmp = go.AddComponent<TextMeshProUGUI>();
+            tmp.text = text;
+            tmp.fontSize = size;
+            tmp.color = color;
+            tmp.alignment = align;
+            if (_font != null) tmp.font = _font;
+            return tmp;
+        }
+
+        private static Button CreateButton(string name, Transform parent, string label, Color bg, TMP_FontAsset font, float size)
+        {
+            GameObject go = CreatePanel(name, parent, bg);
+            Button btn = go.AddComponent<Button>();
+            var tGo = new GameObject("Label");
+            tGo.transform.SetParent(go.transform, false);
+            tGo.AddComponent<RectTransform>();
+            var tmp = tGo.AddComponent<TextMeshProUGUI>();
+            tmp.text = label;
+            tmp.fontSize = size;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.color = Color.white;
+            tmp.alignment = TextAlignmentOptions.Center;
+            if (font != null) tmp.font = font;
+            SetRect(tmp.rectTransform, Vector2.zero, Vector2.one);
+            tmp.raycastTarget = false;
+            return btn;
+        }
+
+        private static void SetRect(RectTransform rt, Vector2 anchorMin, Vector2 anchorMax)
+        {
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+        }
+    }
+}

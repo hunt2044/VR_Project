@@ -41,6 +41,18 @@ namespace Bai25.UI
             _plate.raycastTarget = false;
             _plate.enabled = false;
             ApplyWorldContrast();
+
+            if (GetComponent<LessonHUDController>() == null)
+            {
+                var bench = FindFirstObjectByType<Bai25.Lab.LabBenchController>();
+                var interactor = FindFirstObjectByType<Bai25.Interaction.PlayerInteractor>();
+                var player = FindFirstObjectByType<Bai25.Player.FirstPersonController>();
+                if (bench != null)
+                {
+                    var lessonHud = gameObject.AddComponent<LessonHUDController>();
+                    lessonHud.Initialize(bench, interactor, player);
+                }
+            }
         }
 
         private void ApplyWorldContrast()

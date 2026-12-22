@@ -60,12 +60,14 @@ namespace Bai25.Player
         private void HandleCursorLock()
         {
             bool escapePressed = false;
+            bool tabPressed = false;
             bool leftClickPressed = false;
 
 #if ENABLE_INPUT_SYSTEM
             if (Keyboard.current != null)
             {
                 escapePressed = Keyboard.current.escapeKey.wasPressedThisFrame;
+                tabPressed = Keyboard.current.tabKey.wasPressedThisFrame;
             }
             if (Mouse.current != null)
             {
@@ -73,15 +75,30 @@ namespace Bai25.Player
             }
 #else
             escapePressed = Input.GetKeyDown(KeyCode.Escape);
+            tabPressed = Input.GetKeyDown(KeyCode.Tab);
             leftClickPressed = Input.GetMouseButtonDown(0);
 #endif
 
-            if (escapePressed)
+            if (tabPressed)
+            {
+                if (Cursor.lockState == CursorLockMode.Locked)
+                {
+                    Cursor.lockState = CursorLockMode.None;
+                    Cursor.visible = true;
+                }
+                else
+                {
+                    CaptureCursor();
+                }
+            }
+            else if (escapePressed)
             {
                 Cursor.lockState = CursorLockMode.None;
                 Cursor.visible = true;
             }
-            else if (leftClickPressed && Cursor.lockState != CursorLockMode.Locked)
+            else if (leftClickPressed && Cursor.lockState != CursorLockMode.Locked &&
+                     (UnityEngine.EventSystems.EventSystem.current == null ||
+                      !UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject()))
             {
                 CaptureCursor();
             }

@@ -31,17 +31,39 @@ namespace Bai25.Lab
             SetValue(0m);
         }
 
-        public void SetValue(decimal rawValue)
+        public void SetMaxScale(float maxVal)
         {
+            maxScale = maxVal;
+        }
+
+        public void SetValue(decimal rawValue, bool reversedPolarity = false, bool overScale = false)
+        {
+            if (reversedPolarity && rawValue > 0m)
+            {
+                _targetAngle = zeroAngleDeg + 18f;
+                if (digitalText != null)
+                {
+                    digitalText.text = "NGƯỢC";
+                }
+                return;
+            }
+
             float val = (float)rawValue;
             float ratio = maxScale > 0f ? Mathf.Clamp01(val / maxScale) : 0f;
             _targetAngle = Mathf.Lerp(zeroAngleDeg, maxAngleDeg, ratio);
 
             if (digitalText != null)
             {
-                decimal roundedValue = unit == "A"
-                    ? CircuitMath.RoundCurrent(rawValue) : CircuitMath.RoundVoltage(rawValue);
-                digitalText.text = $"{roundedValue.ToString(format, ViCulture)} {unit}";
+                if (overScale)
+                {
+                    digitalText.text = "QUÁ THANG";
+                }
+                else
+                {
+                    decimal roundedValue = unit == "A"
+                        ? CircuitMath.RoundCurrent(rawValue) : CircuitMath.RoundVoltage(rawValue);
+                    digitalText.text = $"{roundedValue.ToString(format, ViCulture)} {unit}";
+                }
             }
         }
 

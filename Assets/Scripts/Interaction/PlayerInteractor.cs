@@ -34,6 +34,8 @@ namespace Bai25.Interaction
         private InteractableObject _pressed;
         private float _pressedAt;
 
+        public event System.Action BlackboardInteracted;
+
         private void Start()
         {
             _player = GetComponent<FirstPersonController>();
@@ -87,6 +89,7 @@ namespace Bai25.Interaction
                 if (_hovered != null)
                 {
                     _hovered.SetHighlighted(true);
+                    labBench?.Lesson?.MarkEquipmentInspected(_hovered.DeviceKind);
                 }
             }
 
@@ -99,12 +102,14 @@ namespace Bai25.Interaction
         private void HandleActions()
         {
             bool ePressed = false;
+            bool rPressed = false;
             bool leftDown = false, leftUp = false, held = false;
 
 #if ENABLE_INPUT_SYSTEM
             if (Keyboard.current != null)
             {
                 ePressed = Keyboard.current.eKey.wasPressedThisFrame;
+                rPressed = Keyboard.current.rKey.wasPressedThisFrame;
             }
             if (Mouse.current != null)
             {
@@ -114,6 +119,7 @@ namespace Bai25.Interaction
             }
 #else
             ePressed = Input.GetKeyDown(KeyCode.E);
+            rPressed = Input.GetKeyDown(KeyCode.R);
             leftDown = Input.GetMouseButtonDown(0);
             leftUp = Input.GetMouseButtonUp(0);
             held = Input.GetMouseButton(0);
@@ -122,6 +128,22 @@ namespace Bai25.Interaction
             if (Cursor.lockState != CursorLockMode.Locked || _player.LockFrame == Time.frameCount)
             {
                 _pressed = null;
+                return;
+            }
+
+            if (rPressed && _hovered != null &&
+                (_hovered.DeviceKind == LabDeviceKind.Ammeter || _hovered.DeviceKind == LabDeviceKind.Voltmeter))
+            {
+                if (labBench != null && labBench.IsSwitchClosed && labBench.IsInstalled(_hovered))
+                {
+                    ShowFeedback("Công tắc K đang đóng. Hãy mở K trước khi xoay cực.");
+                }
+                else
+                {
+                    _hovered.TogglePolarity();
+                    labBench?.RefreshCircuit();
+                    ShowFeedback(_hovered.IsReversedPolarity ? "Đã xoay sang cực NGƯỢC (- / +)." : "Đã xoay về cực ĐÚNG (+ / -).");
+                }
                 return;
             }
 
@@ -145,7 +167,14 @@ namespace Bai25.Interaction
                 _hovered?.SetHighlighted(false);
                 _hovered = null;
                 _feedbackUntil = 0;
-                _inspector.Open(target);
+                if (target.DeviceKind == LabDeviceKind.Blackboard)
+                {
+                    BlackboardInteracted?.Invoke();
+                }
+                else
+                {
+                    _inspector.Open(target);
+                }
             }
             else if (!held) _pressed = null;
             else if (target.CanHoldWithMouse && Time.unscaledTime - _pressedAt >= 0.25f)
@@ -167,6 +196,9 @@ namespace Bai25.Interaction
                     {
                         ShowFeedback(feedback);
                     }
+                    break;
+                case LabDeviceKind.Blackboard:
+                    BlackboardInteracted?.Invoke();
                     break;
             }
         }
@@ -228,15 +260,32 @@ namespace Bai25.Interaction
         {
             UpdateHeldPose();
 
+            bool rPressed = false;
             bool leftReleased = false;
 #if ENABLE_INPUT_SYSTEM
+            if (Keyboard.current != null)
+            {
+                rPressed = Keyboard.current.rKey.wasPressedThisFrame;
+            }
             if (Mouse.current != null)
             {
                 leftReleased = !Mouse.current.leftButton.isPressed;
             }
 #else
+            rPressed = Input.GetKeyDown(KeyCode.R);
             leftReleased = Input.GetMouseButtonUp(0);
 #endif
+
+            if (rPressed && (_heldObject.DeviceKind == LabDeviceKind.Ammeter || _heldObject.DeviceKind == LabDeviceKind.Voltmeter))
+            {
+                _heldObject.TogglePolarity();
+                if (hud != null)
+                {
+                    hud.SetPrompt(_heldObject.IsReversedPolarity
+                        ? "Cực: NGƯỢC (- / +) · Bấm [R] để xoay lại · Thả chuột để đặt"
+                        : "Cực: ĐÚNG (+ / -) · Bấm [R] xoay · Thả chuột để đặt");
+                }
+            }
 
             if (leftReleased)
             {

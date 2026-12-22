@@ -11,7 +11,8 @@ namespace Bai25.Lab
         Ammeter = 4,
         Voltmeter = 5,
         Rheostat = 6,
-        JumperWire = 7
+        JumperWire = 7,
+        Blackboard = 8
     }
 
     /// <summary>
@@ -25,7 +26,7 @@ namespace Bai25.Lab
 
         public void Configure(float volts)
         {
-            voltage = Mathf.Clamp(volts, 0f, (float)CircuitMath.VoltmeterMaxScaleVolts);
+            voltage = Mathf.Clamp(volts, 0f, (float)LessonParams.MaxBatteryVolts);
         }
     }
 }

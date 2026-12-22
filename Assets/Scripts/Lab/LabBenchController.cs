@@ -24,6 +24,8 @@ namespace Bai25.Lab
         [SerializeField] private Transform ammeterSlotPoint;
         [SerializeField] private Transform secondAmmeterSlotPoint;
         [SerializeField] private Transform voltmeterSlotPoint;
+        [SerializeField] private Transform voltmeterSourceSlotPoint;
+        [SerializeField] private Transform lampSlotPoint;
 
         private readonly Dictionary<Transform, InteractableObject> _installed = new();
         private Transform[] _slots;
@@ -32,9 +34,20 @@ namespace Bai25.Lab
         private Material _lampRuntimeMaterial;
 
         private AdjustableBoard _board;
+        private InteractableObject _lampInteractable;
+        private InteractableObject _ammeterInteractable;
+        private InteractableObject _voltmeterInteractable;
+        private readonly List<BatteryItem> _batteries = new List<BatteryItem>();
+        private readonly List<InteractableObject> _jumpers = new List<InteractableObject>();
+
+        public Lesson25Simulation Lesson { get; private set; }
+        public event System.Action<LiveCircuitEvaluation> EvaluationUpdated;
+
         public decimal RheostatOhms { get; private set; }
         public CircuitMath.Reading Reading { get; private set; }
-        public bool IsComplete => _activeBattery != null && IsOccupied(ammeterSlotPoint) &&
+        public bool IsComplete => _activeBattery != null &&
+                                  (lampSlotPoint == null || IsOccupied(lampSlotPoint)) &&
+                                  IsOccupied(ammeterSlotPoint) &&
                                   IsOccupied(secondAmmeterSlotPoint);
         public bool IsInstalled(InteractableObject device) => _installed.ContainsValue(device);
         public bool IsSwitchClosed => _isSwitchClosed;
@@ -64,12 +77,177 @@ namespace Bai25.Lab
 
         private void Awake()
         {
-            _slots = new[] { batterySlotPoint, ammeterSlotPoint, secondAmmeterSlotPoint, voltmeterSlotPoint };
+            Lesson = new Lesson25Simulation();
+            EnsureExtraSlots();
+            _slots = new[]
+            {
+                batterySlotPoint,
+                ammeterSlotPoint,
+                secondAmmeterSlotPoint,
+                voltmeterSlotPoint,
+                voltmeterSourceSlotPoint,
+                lampSlotPoint
+            };
+        }
+
+        private void EnsureExtraSlots()
+        {
+            Transform board = batterySlotPoint != null ? batterySlotPoint.parent : null;
+            if (board != null && voltmeterSourceSlotPoint == null)
+            {
+                Transform existing = board.Find("Slot_Voltmeter_Source");
+                if (existing != null)
+                {
+                    voltmeterSourceSlotPoint = existing;
+                }
+                else
+                {
+                    var go = new GameObject("Slot_Voltmeter_Source");
+                    go.transform.SetParent(board, false);
+                    go.transform.localPosition = batterySlotPoint.localPosition + new Vector3(0f, 0.004f, -0.14f);
+                    go.transform.localRotation = voltmeterSlotPoint != null ? voltmeterSlotPoint.localRotation : Quaternion.identity;
+                    voltmeterSourceSlotPoint = go.transform;
+                }
+            }
+
+            if (lampSlotPoint == null && lampBulbRenderer != null)
+            {
+                Transform lampRoot = lampBulbRenderer.transform.parent;
+                if (lampRoot != null && lampRoot.parent != null)
+                {
+                    var go = new GameObject("Slot_Lamp");
+                    go.transform.SetParent(lampRoot.parent, false);
+                    go.transform.position = lampRoot.position;
+                    go.transform.rotation = lampRoot.rotation;
+                    lampSlotPoint = go.transform;
+                }
+            }
         }
 
         private void Start()
         {
             _board = new AdjustableBoard(batterySlotPoint, switchLever.parent, lampBulbRenderer.transform.parent);
+            CacheSceneDevices();
+            RefreshCircuit();
+        }
+
+        private void CacheSceneDevices()
+        {
+            _batteries.Clear();
+            _jumpers.Clear();
+
+            foreach (var b in GetComponentsInChildren<BatteryItem>(true))
+            {
+                _batteries.Add(b);
+            }
+            _batteries.Sort((a, b) => a.Voltage.CompareTo(b.Voltage));
+
+            foreach (var inter in GetComponentsInChildren<InteractableObject>(true))
+            {
+                if (inter.DeviceKind == LabDeviceKind.Ammeter) _ammeterInteractable = inter;
+                else if (inter.DeviceKind == LabDeviceKind.Voltmeter) _voltmeterInteractable = inter;
+                else if (inter.DeviceKind == LabDeviceKind.JumperWire) _jumpers.Add(inter);
+                else if (inter.DeviceKind == LabDeviceKind.Lamp)
+                {
+                    _lampInteractable = inter;
+                    _lampInteractable.Configure(LabDeviceKind.Lamp, "Bóng đèn", true);
+                    if (lampSlotPoint != null && !_installed.ContainsKey(lampSlotPoint))
+                    {
+                        _installed[lampSlotPoint] = _lampInteractable;
+                    }
+                }
+            }
+        }
+
+        public void ApplyLessonParameters(LessonParams p)
+        {
+            if (p == null) return;
+            for (int i = 0; i < _batteries.Count && i < 3; i++)
+            {
+                _batteries[i].Configure((float)p.BatteryVolts[i]);
+                _board?.UpdateSource(_batteries[i]);
+                var inter = _batteries[i].GetComponent<InteractableObject>();
+                if (inter != null) inter.RefreshPrompt();
+            }
+
+            if (ammeter != null) ammeter.SetMaxScale((float)p.AmmeterMaxAmps);
+            if (voltmeter != null) voltmeter.SetMaxScale((float)p.VoltmeterMaxVolts);
+            RefreshCircuit();
+        }
+
+        public void ApplyFaultPreset(FaultCircuitPreset preset)
+        {
+            if (preset == null) return;
+
+            _isSwitchClosed = false;
+            _installed.Clear();
+            _activeBattery = null;
+
+            for (int i = 0; i < _batteries.Count; i++)
+            {
+                _batteries[i].GetComponent<InteractableObject>()?.ReturnHome();
+            }
+            for (int i = 0; i < _jumpers.Count; i++)
+            {
+                _jumpers[i].ReturnHome();
+            }
+
+            if (_ammeterInteractable != null)
+            {
+                _ammeterInteractable.SetReversedPolarity(preset.AmmeterReversed);
+                _ammeterInteractable.ReturnHome();
+            }
+            if (_voltmeterInteractable != null)
+            {
+                _voltmeterInteractable.SetReversedPolarity(preset.VoltmeterReversed);
+                _voltmeterInteractable.ReturnHome();
+            }
+            if (_lampInteractable != null)
+            {
+                if (preset.HasLamp && lampSlotPoint != null)
+                {
+                    Install(_lampInteractable, lampSlotPoint);
+                }
+                else
+                {
+                    _lampInteractable.transform.SetPositionAndRotation(
+                        _lampInteractable.HomePosition + new Vector3(0.28f, 0f, -0.22f),
+                        _lampInteractable.HomeRotation);
+                }
+            }
+
+            if (preset.HasBattery && preset.BatteryIndex >= 0 && preset.BatteryIndex < _batteries.Count)
+            {
+                var batInter = _batteries[preset.BatteryIndex].GetComponent<InteractableObject>();
+                if (batInter != null && batterySlotPoint != null)
+                {
+                    Install(batInter, batterySlotPoint);
+                }
+            }
+
+            if (preset.HasAmmeterPos1 && _ammeterInteractable != null && ammeterSlotPoint != null)
+            {
+                Install(_ammeterInteractable, ammeterSlotPoint);
+                if (_jumpers.Count > 0 && secondAmmeterSlotPoint != null)
+                {
+                    Install(_jumpers[0], secondAmmeterSlotPoint);
+                }
+            }
+            else if (preset.HasAmmeterPos2 && _ammeterInteractable != null && secondAmmeterSlotPoint != null)
+            {
+                Install(_ammeterInteractable, secondAmmeterSlotPoint);
+                if (_jumpers.Count > 0 && ammeterSlotPoint != null)
+                {
+                    Install(_jumpers[0], ammeterSlotPoint);
+                }
+            }
+
+            if (preset.HasVoltmeterLamp && _voltmeterInteractable != null && voltmeterSlotPoint != null)
+            {
+                Install(_voltmeterInteractable, voltmeterSlotPoint);
+            }
+
+            _isSwitchClosed = preset.SwitchClosed;
             RefreshCircuit();
         }
 
@@ -176,14 +354,25 @@ namespace Bai25.Lab
             bool acceptsDevice = device.DeviceKind switch
             {
                 LabDeviceKind.Battery => slot == batterySlotPoint,
-                LabDeviceKind.Voltmeter => slot == voltmeterSlotPoint,
+                LabDeviceKind.Lamp => slot == lampSlotPoint,
+                LabDeviceKind.Voltmeter => slot == voltmeterSlotPoint || slot == voltmeterSourceSlotPoint,
                 LabDeviceKind.Ammeter or LabDeviceKind.JumperWire =>
                     slot == ammeterSlotPoint || slot == secondAmmeterSlotPoint,
                 _ => false
             };
             if (!acceptsDevice)
             {
-                feedback = "Dụng cụ không khớp với vị trí này.";
+                feedback = "Ô này chỉ dành cho loại dụng cụ phù hợp.";
+                return false;
+            }
+
+            // Chặn lắp ngược cực ở các chặng đo bình thường (Chặng 3 cho phép để sửa lỗi)
+            if ((device.DeviceKind == LabDeviceKind.Ammeter || device.DeviceKind == LabDeviceKind.Voltmeter) &&
+                device.IsReversedPolarity &&
+                (Lesson == null || Lesson.Stage != LessonStage.Stage3FaultFinding))
+            {
+                string devName = device.DeviceKind == LabDeviceKind.Ammeter ? "ampe kế" : "vôn kế";
+                feedback = $"Sai chiều: chốt (+) của {devName} phải hướng về phía cực (+) của pin. Bấm [R] để xoay lại.";
                 return false;
             }
 
@@ -249,8 +438,86 @@ namespace Bai25.Lab
                 device.DeviceKind == LabDeviceKind.Ammeter;
         }
 
-        private void RefreshCircuit()
+        public BoardSnapshot BuildSnapshot()
         {
+            int batIdx = -1;
+            decimal batVolts = _activeBattery != null ? (decimal)_activeBattery.Voltage : 0m;
+            if (_activeBattery != null)
+            {
+                for (int i = 0; i < _batteries.Count; i++)
+                {
+                    if (_batteries[i] == _activeBattery)
+                    {
+                        batIdx = i;
+                        break;
+                    }
+                }
+            }
+
+            bool ammeterAt1 = IsAmmeterInstalled(ammeterSlotPoint);
+            bool ammeterAt2 = IsAmmeterInstalled(secondAmmeterSlotPoint);
+            bool jumperAt1 = IsJumperInstalled(ammeterSlotPoint);
+            bool jumperAt2 = IsJumperInstalled(secondAmmeterSlotPoint);
+            bool voltAtLamp = IsOccupied(voltmeterSlotPoint);
+            bool voltAtSource = IsOccupied(voltmeterSourceSlotPoint);
+
+            return new BoardSnapshot
+            {
+                HasBattery = _activeBattery != null,
+                BatteryIndex = batIdx,
+                BatteryVolts = batVolts,
+                HasLamp = lampSlotPoint == null || IsOccupied(lampSlotPoint),
+                SwitchClosed = _isSwitchClosed,
+                RheostatOhms = RheostatOhms,
+                AmmeterAtPos1 = ammeterAt1,
+                AmmeterAtPos2 = ammeterAt2,
+                AmmeterReversed = _ammeterInteractable != null && _ammeterInteractable.IsReversedPolarity,
+                HasJumperAtPos1 = jumperAt1,
+                HasJumperAtPos2 = jumperAt2,
+                VoltmeterAtSource = voltAtSource,
+                VoltmeterAtLamp = voltAtLamp,
+                VoltmeterReversed = _voltmeterInteractable != null && _voltmeterInteractable.IsReversedPolarity
+            };
+        }
+
+        private bool IsJumperInstalled(Transform slot)
+        {
+            return slot != null && _installed.TryGetValue(slot, out var device) &&
+                device.DeviceKind == LabDeviceKind.JumperWire;
+        }
+
+        public void RefreshCircuit()
+        {
+            BoardSnapshot snapshot = BuildSnapshot();
+            if (Lesson != null)
+            {
+                LiveCircuitEvaluation eval = Lesson.EvaluateBoard(snapshot);
+                Reading = CircuitMath.Solve(
+                    snapshot.HasBattery ? snapshot.BatteryVolts : 0m,
+                    Lesson.Params.LampResistanceOhms,
+                    RheostatOhms,
+                    eval.IsMainSeriesClosed,
+                    LessonParams.RatedLampVolts);
+
+                ApplyLampBrightness(eval.LampBrightness);
+                _board?.UpdateCircuit(_activeBattery, RheostatOhms, eval.LampBrightness);
+
+                if (ammeter != null)
+                {
+                    decimal shown = eval.IsAmmeterInstalled && eval.IsMainSeriesClosed ? eval.RawCurrentAmps : 0m;
+                    ammeter.SetValue(shown, eval.AmmeterReversed, eval.IsAmmeterOverScale);
+                }
+
+                if (voltmeter != null)
+                {
+                    decimal shownV = eval.IsVoltmeterInstalled ? eval.RawVoltmeterVolts : 0m;
+                    voltmeter.SetValue(shownV, eval.VoltmeterReversed, eval.IsVoltmeterOverScale);
+                }
+
+                EvaluationUpdated?.Invoke(eval);
+                return;
+            }
+
             decimal sourceVolts = _activeBattery != null ? (decimal)_activeBattery.Voltage : 0m;
             Reading = CircuitMath.Solve(sourceVolts, RheostatOhms, IsComplete && _isSwitchClosed);
             ApplyLampBrightness(Reading.Brightness);
