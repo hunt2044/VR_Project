@@ -96,3 +96,17 @@ Giữ nguyên toàn bộ nền tảng có sẵn từ `c66cd97` (bảng mạch ng
   - `OverScale_BlocksRecordingWithReason`: kiểm tra báo quá thang đo và chặn ghi.
   - `FullFlow_Stages0To7_Records10Cells_Fixes4Faults_Answers3Quiz_Scores100`: kiểm tra trọn luồng Cảnh 0 → 7 đạt `100/100` điểm, `3` sao.
 - **Kết quả chạy EditMode (`Bai25.Tests`)**: **14/14 tests Passed** (`BoardGeometryTests`: 2/2, `CircuitMathTests`: 8/8, `Lesson25SimulationTests`: 4/4).
+
+---
+
+## 6. Thiết lập Font tiếng Việt & nâng Unity lên `6000.6.7f1`
+
+- **`Assets/Editor/VietnameseFontSetup.cs`** (mới):
+  - Thêm menu **Tools → Setup Vietnamese Font** và **Tools → Verify Vietnamese Font** (kèm `VerifyBatch()` trả exit code `2` nếu thiếu glyph).
+  - Chép `NotoSans-Regular.ttf` vào `Assets/Fonts/` (Git LFS), tạo `Assets/Fonts/NotoSans-Regular SDF.asset` (SDFAA `1024×1024`, `Dynamic`) và nạp sẵn 241 ký tự (toàn bộ bảng chữ cái tiếng Việt hoa/thường + ký hiệu `Ω ² · → × • – — ≈ ≥ ≤ °`).
+  - Đăng ký `NotoSans-Regular SDF` vào `m_fallbackFontAssets` trong `Assets/TextMesh Pro/Resources/TMP Settings.asset` và đặt `m_ClearDynamicDataOnBuild = false` để không mất glyph khi build WebGL.
+- **`Assets/Scripts/UI/LessonHUDController.cs`** (cập nhật):
+  - Qua kiểm tra `VerifyBatch()`, phát hiện 4 ký hiệu `✓`, `✗`, `★`, `☆` không có glyph ở cả `LiberationSans SDF` lẫn `NotoSans-Regular SDF` → thay bằng `[Đúng]`, `[Chưa đúng]`, và `{score.Stars}/3 sao`.
+- **Phiên bản Unity & Packages**:
+  - Nâng `ProjectSettings/ProjectVersion.txt` từ `6000.6.4f1` lên `6000.6.7f1 (b22767f04f04)` cùng `Packages/manifest.json` và `Packages/packages-lock.json`.
+- **Kết quả kiểm tra font (`VietnameseFontSetup.VerifyBatch` trên `6000.6.7f1`)**: `ExitCode: 0` — đủ glyph cho toàn bộ `241/241` ký tự (`0` glyph thiếu).

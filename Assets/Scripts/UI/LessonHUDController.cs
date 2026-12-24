@@ -544,7 +544,7 @@ namespace Bai25.UI
                     if (_quizAnsweredCurrent) return;
                     _quizAnsweredCurrent = true;
                     _sim.AnswerCurrentQuiz(idx, Time.unscaledTime, out bool ok, out string exp);
-                    feedback.text = (ok ? "✓ Chính xác! " : "✗ Chưa đúng. ") + exp;
+                    feedback.text = (ok ? "[Đúng] Chính xác! " : "[Chưa đúng] ") + exp;
                     feedback.color = ok ? new Color(0.55f, 0.96f, 0.68f) : new Color(1f, 0.65f, 0.45f);
 
                     if (_sim.Stage == LessonStage.Quiz)
@@ -560,7 +560,7 @@ namespace Bai25.UI
         private void BuildResultsModalContent()
         {
             var score = _sim.CalculateScore();
-            string stars = new string('★', score.Stars) + new string('☆', 3 - score.Stars);
+            string stars = $"{score.Stars}/3 sao";
             string praise = score.TotalScore >= 85
                 ? "Xuất sắc! Em đã làm đủ hai bảng và sửa hết lỗi."
                 : score.TotalScore >= 60
