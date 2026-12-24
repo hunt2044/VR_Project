@@ -1,0 +1,98 @@
+# Nhật ký thay đổi Code & Logic (`change.md`)
+
+Tài liệu này ghi lại toàn bộ thay đổi về code, kiến trúc và logic của bản nâng cấp **Phòng thực hành ảo Bài 25 (KHTN 8 – Kết nối tri thức)** trên nhánh `main` (commit `8100378`, dựa trên nền `c66cd97`).
+
+---
+
+## 1. Tổng quan kiến trúc
+
+Giữ nguyên toàn bộ nền tảng có sẵn từ `c66cd97` (bảng mạch nghiêng 16°, `AdjustableBoard`, `DeviceInspector`, `CircuitMath.Solve` 3 tham số, `BoardGeometryTests`, `CircuitMathTests`) và bổ sung lớp **quản lý tiết học 8 cảnh**, **cấu hình tham số động**, **xoay cực & đo `U nguồn`**, **4 mạch hỏng**, **3 câu hỏi trắc nghiệm** và **bảng điểm**.
+
+---
+
+## 2. Thay đổi về Logic & Mô phỏng (C# thuần)
+
+### 2.1. `Assets/Scripts/Lab/LessonContracts.cs` (mới)
+- **`LessonStage` (8 cảnh)**: `EnterClass` (0), `InspectEquipment` (1), `ConfigureParams` (2), `Stage1Guided` (3), `Stage2Independent` (4), `Stage3FaultFinding` (5), `Quiz` (6), `Results` (7).
+- **`LessonParams`**:
+  - `BatteryVolts`: mặc định `{ 1.5m, 3.0m, 6.0m }` (`1,5–9,0 V`, tăng dần `U1 < U2 < U3`).
+  - `LampResistanceOhms`: mặc định `12m` (`6–24 Ω`).
+  - `AmmeterMaxAmps`: `0.6m` hoặc `3.0m` (mặc định `0.6m`).
+  - `VoltmeterMaxVolts`: `7.5m` hoặc `15.0m` (mặc định `7.5m`).
+  - `VoltageBatteryIndexA` / `VoltageBatteryIndexB`: chọn 2 trong 3 mức pin cho Bảng 25.2 (mặc định `0` và `1`).
+  - `SolutionMode`: `AfterEachCell` hoặc `AtEnd`.
+  - `Validate(out string error)` kiểm tra toàn bộ ràng buộc đầu vào; `ResetDefaults()` khôi phục mặc định.
+- **`ReportCellId`**: 10 ô báo cáo (`I_B0_Pos1`..`I_B2_Pos2` cho Bảng 25.1; `U_A_Source`, `U_A_Lamp`, `U_B_Source`, `U_B_Lamp` cho Bảng 25.2).
+- **`MeasurementEligibilityReason`**: `None`, `EmptySlot`, `SwitchOpen`, `MissingAmmeter`, `MissingVoltmeter`, `MissingLamp`, `OverScale`, `WrongBatteryForStage1`, `VoltageBatteryNotSelected`, `ReversedPolarity`.
+- **`SolutionEntry`**, **`FaultCircuitPreset`**, **`QuizQuestion`**, **`LessonScoreBreakdown`**, **`LessonFormat`** (`vi-VN`).
+
+### 2.2. `Assets/Scripts/Lab/Lesson25Simulation.cs` (mới)
+- **Máy trạng thái 8 cảnh**:
+  - `StartClass()` chuyển Cảnh 0 → Cảnh 1.
+  - `MarkEquipmentInspected(LabDeviceKind)` ghi nhận đủ 5 loại (`Battery`, `Switch`, `Ammeter`, `Voltmeter`, `Lamp`) để chuyển Cảnh 1 → Cảnh 2.
+  - `ApplyParameters(...)` & `StartExperiment(...)`: khóa tham số từ Cảnh 3 trở đi (`AreParamsLocked`).
+  - `SkipToNextStage(...)`: hỗ trợ phím `N` nhảy nhanh qua các chặng khi demo.
+- **Đánh giá mạch (`EvaluateBoard(BoardSnapshot)`)**:
+  - Tính `IsMainSeriesClosed` (đủ pin, bóng đèn, công tắc `K` đóng, và hai vị trí `A(1)` / `A(2)` có ampe kế hoặc dây nối).
+  - Tính `RawCurrentAmps = U / (R + RheostatOhms)` và làm tròn nửa lên `0,01 A` (`CircuitMath.RoundCurrent`); độ sáng đèn dùng dòng **chưa làm tròn** chia dòng định mức `6 V / R` (cảnh báo `IsOverLampRating` nếu `U > 6 V`).
+  - `VoltmeterAtSource` đọc hiệu điện thế nguồn kể cả khi `K` mở; `VoltmeterAtLamp` yêu cầu `K` đóng và mạch kín.
+  - Phát hiện quá thang đo (`IsAmmeterOverScale`, `IsVoltmeterOverScale`) và ngược cực (`AmmeterReversed`, `VoltmeterReversed`) để chặn `CanRecord`.
+- **Ghi số đo & Lời giải động (`CommitCurrentMeasurement`)**:
+  - Lưu vào `_recordedValues`, sinh `SolutionEntry` 3 dòng (`Em đã đo`, `Cách tính`, `Kết luận`) theo đúng tham số hiện tại.
+  - Tự chuyển Chặng 1 → Chặng 2 khi đủ 2 ô của pin thấp nhất; tự chuyển Chặng 2 → Chặng 3 khi đủ 10 ô.
+- **4 mạch hỏng preset (`RebuildPresetsAndQuiz`)**:
+  1. `K` đang mở.
+  2. Ampe kế đặt ngược cực khi `K` đóng.
+  3. Vôn kế mắc hai đầu đèn nhưng ngược cực khi `K` đóng.
+  4. Ô đèn trống khi `K` đã đóng.
+  - Hỗ trợ `IsCurrentFaultFixed(...)`, `ConfirmFaultFixed(...)` (+6 điểm/mạch) và `SkipCurrentFault()`.
+- **Trắc nghiệm & Chấm điểm (`CalculateScore`)**:
+  - 3 câu trắc nghiệm tính số liệu động theo `R` và 3 mức pin.
+  - Thang 100 điểm: Bảng (`40`), Tìm lỗi (`24`), Trắc nghiệm (`18`), Không dùng gợi ý (`10`), Hoàn thành dưới 8 phút (`8`). `≥ 85`: 3 sao; `60–84`: 2 sao; `< 60`: 1 sao.
+
+### 2.3. `Assets/Scripts/Lab/CircuitMath.cs` & `Assets/Scripts/Lab/BatteryItem.cs` (cập nhật)
+- **`CircuitMath`**: Thêm overload `Solve(sourceVolts, lampResistanceOhms, rheostatOhms, closed, ratedLampVolts)` và `CalculateRawCurrent(sourceVolts, lampResistanceOhms, rheostatOhms)` cùng `CalculateLampBrightness(..., ratedCurrentAmps)`. Overload 3 tham số cũ giữ nguyên kiểm tra `VoltmeterMaxScaleVolts` để bảo toàn `CircuitMathTests`.
+- **`BatteryItem` & `LabDeviceKind`**: Thêm `LabDeviceKind.Blackboard = 8`; mở rộng giới hạn điện áp cấu hình của `BatteryItem.Configure` lên `LessonParams.MaxBatteryVolts` (`9,0 V`).
+
+---
+
+## 3. Thay đổi về Bảng mạch & Tương tác
+
+- **`Assets/Scripts/Lab/LabBenchController.cs`**:
+  - Tạo bổ sung `Slot_Voltmeter_Source` (đo `U nguồn` trên bảng mạch) và `Slot_Lamp` (cho phép tháo/lắp bóng đèn ở mạch hỏng 4) ngay trong `Awake()` nếu scene chưa có sẵn.
+  - Kết nối `Lesson25Simulation` (`Lesson`), phát event `EvaluationUpdated`.
+  - Chặn lắp Ampe kế / Vôn kế ngược cực ở các chặng đo bình thường; cho phép tồn tại ở Chặng 3 để học sinh tự sửa.
+  - Thêm `ApplyLessonParameters(LessonParams)` và `ApplyFaultPreset(FaultCircuitPreset)`.
+- **`Assets/Scripts/Lab/MeterNeedle3D.cs`**:
+  - Thêm `SetMaxScale(float)` cập nhật thang đo động.
+  - Cập nhật `SetValue(rawValue, reversedPolarity, overScale)`: kim lệch ngược (`zeroAngleDeg + 18°`) và hiện `"NGƯỢC"` khi ngược cực; hiện `"QUÁ THANG"` khi vượt thang.
+- **`Assets/Scripts/Interaction/InteractableObject.cs`**:
+  - Thêm `IsReversedPolarity`, `SetReversedPolarity`, `TogglePolarity`, và gợi ý `[R]` / bảng đen trong `RefreshPrompt()`.
+- **`Assets/Scripts/Interaction/PlayerInteractor.cs`**:
+  - Thêm phím **`R`** xoay chiều cực khi đang cầm hoặc khi trỏ vào Ampe kế / Vôn kế lúc `K` mở.
+  - Ghi nhận kiểm kê 5 loại thiết bị ở Cảnh 1 khi trỏ tới; phát event `BlackboardInteracted` khi bấm `E` hoặc click bảng đen.
+- **`Assets/Scripts/Player/FirstPersonController.cs`**:
+  - Thêm phím **`Tab`** bật/tắt khóa con trỏ chuột để bấm UI, và kiểm tra `EventSystem.current.IsPointerOverGameObject()` để không khóa nhầm con trỏ khi click nút giao diện.
+
+---
+
+## 4. Thay đổi về Giao diện (UI)
+
+- **`Assets/Scripts/UI/LessonHUDController.cs`** (mới):
+  - Panel bên phải: tên cảnh, hướng dẫn cô giáo, trạng thái hợp lệ/cảnh báo vượt định mức, nút **Ghi số đo**, nút **Gợi ý** (3 mức), nút **Tham số**, cụm nút **Xác nhận đã sửa / Bỏ qua** (Chặng 3), **Bảng 25.1** (6 ô) & **Bảng 25.2** (4 ô) cập nhật header động và cho phép bấm từng ô để xem lại **Lời giải**.
+  - **Khung Lời giải** (`SolutionCard`) hiển thị 3 dòng.
+  - **Modal Overlay** cho Cảnh 0 (Vào lớp), Cảnh 2 (Cấu hình tham số + kiểm tra hợp lệ + Khôi phục mặc định), Cảnh 6 (3 câu trắc nghiệm), Cảnh 7 (Tổng điểm, sao, 2 nhận xét, xem lời giải từng bước, Chơi lại).
+  - Phím **`N`** nhảy chặng phục vụ demo.
+- **`Assets/Scripts/UI/CrosshairHUD.cs`** (cập nhật):
+  - Tự khởi tạo `LessonHUDController` trên `HUDCanvas` trong `Start()` để hoạt động ngay với `LabLesson25.unity`.
+
+---
+
+## 5. Kiểm thử (`Assets/Tests/`)
+
+- **`Assets/Tests/Lesson25SimulationTests.cs`** (mới):
+  - `ParameterChange_R15Ohms_UpdatesCurrentAndQuizValues`: kiểm tra đổi `R = 15 Ω` cho `1,5 V → 0,10 A` và cập nhật đáp án trắc nghiệm.
+  - `ParameterValidation_RejectsNonIncreasingBatteries_AndOutOfRangeR`: kiểm tra từ chối pin không tăng dần và `R` ngoài `6–24 Ω`.
+  - `OverScale_BlocksRecordingWithReason`: kiểm tra báo quá thang đo và chặn ghi.
+  - `FullFlow_Stages0To7_Records10Cells_Fixes4Faults_Answers3Quiz_Scores100`: kiểm tra trọn luồng Cảnh 0 → 7 đạt `100/100` điểm, `3` sao.
+- **Kết quả chạy EditMode (`Bai25.Tests`)**: **14/14 tests Passed** (`BoardGeometryTests`: 2/2, `CircuitMathTests`: 8/8, `Lesson25SimulationTests`: 4/4).
