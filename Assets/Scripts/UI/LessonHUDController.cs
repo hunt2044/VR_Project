@@ -36,7 +36,11 @@ namespace Bai25.UI
         private Button _paramsBtn;
         private Button _faultConfirmBtn;
         private Button _faultSkipBtn;
+        private Button _continueStage2Btn;
         private GameObject _faultButtonsRow;
+        private GameObject _diagnosisRow;
+        private TMP_Text _diagnosisFeedback;
+        private readonly Button[] _diagnosisBtns = new Button[3];
         private int _currentHintLevel;
 
         // Solution card
@@ -89,6 +93,7 @@ namespace Bai25.UI
             {
                 _sim.StageChanged += OnStageChanged;
                 _sim.ParamsChanged += RefreshTableHeaders;
+                _sim.EquipmentInspected += UpdateStagePromptText;
                 _sim.CellRecorded += OnCellRecorded;
             }
 
@@ -104,6 +109,7 @@ namespace Bai25.UI
             {
                 _sim.StageChanged -= OnStageChanged;
                 _sim.ParamsChanged -= RefreshTableHeaders;
+                _sim.EquipmentInspected -= UpdateStagePromptText;
                 _sim.CellRecorded -= OnCellRecorded;
             }
         }
@@ -201,9 +207,18 @@ namespace Bai25.UI
             {
                 _faultButtonsRow.SetActive(_sim.Stage == LessonStage.Stage3FaultFinding);
             }
+            if (_diagnosisRow != null)
+            {
+                _diagnosisRow.SetActive(_sim.Stage == LessonStage.Stage3FaultFinding);
+            }
+            if (_continueStage2Btn != null)
+            {
+                _continueStage2Btn.gameObject.SetActive(_sim.IsStage1PendingAdvance);
+            }
             if (_recordBtn != null)
             {
-                _recordBtn.gameObject.SetActive(_sim.Stage == LessonStage.Stage1Guided || _sim.Stage == LessonStage.Stage2Independent);
+                _recordBtn.gameObject.SetActive((_sim.Stage == LessonStage.Stage1Guided && !_sim.IsStage1PendingAdvance) ||
+                                                _sim.Stage == LessonStage.Stage2Independent);
             }
             if (_paramsBtn != null)
             {
@@ -216,6 +231,7 @@ namespace Bai25.UI
                 if (preset != null)
                 {
                     _bench.ApplyFaultPreset(preset);
+                    RefreshDiagnosisButtons(preset);
                 }
             }
 
@@ -263,7 +279,7 @@ namespace Bai25.UI
                 case LessonStage.Stage2Independent:
                     _stageTitleText.text = $"Chặng 2: Tự làm ({_sim.RecordedValues.Count}/10 ô)";
                     _teacherPromptText.text =
-                        "Đo tiếp các mức pin còn lại ở Bảng 25.1; sau đó lắp Vôn kế vào V•NGUỒN và V•ĐÈN cho 2 mức pin của Bảng 25.2.";
+                        "Đo 8 ô còn lại (4 ô Bảng 25.1 + 4 ô Bảng 25.2), tổng 10/10. Lắp Vôn kế vào V•NGUỒN và V•ĐÈN cho 2 mức pin của Bảng 25.2.";
                     break;
                 case LessonStage.Stage3FaultFinding:
                     var preset = _sim.GetCurrentFaultPreset();
@@ -305,8 +321,21 @@ namespace Bai25.UI
 
         private void OnRecordClicked()
         {
-            if (_sim.CommitCurrentMeasurement(out SolutionEntry? sol, Time.unscaledTime))
+            if (_sim.CommitCurrentMeasurement(out SolutionEntry? sol, Time.unscaledTime, autoAdvance: false))
             {
+                if (_sim.IsStage1PendingAdvance)
+                {
+                    decimal u0 = _sim.Params.BatteryVolts[0];
+                    decimal i0 = CircuitMath.RoundCurrent(CircuitMath.CalculateRawCurrent(u0, _sim.Params.LampResistanceOhms, 0m));
+                    ShowSolutionCard(new SolutionEntry(
+                        "Hoàn thành Chặng 1",
+                        $"dòng điện tại A(1) và A(2) với pin {LessonFormat.Volts(u0)} V.",
+                        $"I tại A(1) = I tại A(2) = {LessonFormat.Volts(u0)} / {LessonFormat.Ohms(_sim.Params.LampResistanceOhms)} ≈ {LessonFormat.Amps(i0)} A.",
+                        "Trong mạch nối tiếp, cường độ dòng điện như nhau tại mọi điểm. Bấm \"Tiếp tục → Chặng 2\" khi đọc xong."));
+                    if (_recordBtn != null) _recordBtn.gameObject.SetActive(false);
+                    if (_continueStage2Btn != null) _continueStage2Btn.gameObject.SetActive(true);
+                }
+
                 UpdateStagePromptText();
                 _bench?.RefreshCircuit();
             }
@@ -314,17 +343,18 @@ namespace Bai25.UI
 
         private void OnHintClicked()
         {
-            _sim.RegisterHintUsed();
             _currentHintLevel = (_currentHintLevel % 3) + 1;
+            _sim.RegisterHintUsed(_currentHintLevel);
+            string costNote = _currentHintLevel == 1 ? " (miễn phí)" : " (−3 điểm)";
 
             if (_sim.Stage == LessonStage.Stage3FaultFinding)
             {
                 var p = _sim.GetCurrentFaultPreset();
                 if (p != null && _hintText != null)
                 {
-                    _hintText.text = _currentHintLevel == 1 ? $"Gợi ý 1: {p.HintLevel1}" :
-                                     _currentHintLevel == 2 ? $"Gợi ý 2: Em thử nhìn kỹ {p.HintLevel2Device}." :
-                                                              $"Gợi ý 3: {p.HintLevel3Action}";
+                    _hintText.text = _currentHintLevel == 1 ? $"Gợi ý 1{costNote}: {p.HintLevel1}" :
+                                     _currentHintLevel == 2 ? $"Gợi ý 2{costNote}: Em thử nhìn kỹ {p.HintLevel2Device}." :
+                                                              $"Gợi ý 3{costNote}: {p.HintLevel3Action}";
                 }
                 return;
             }
@@ -332,10 +362,43 @@ namespace Bai25.UI
             if (_hintText != null)
             {
                 _hintText.text = _currentHintLevel == 1
-                    ? "Gợi ý 1: Mở K [E] trước khi đổi pin hoặc di chuyển dụng cụ. Chốt (+) luôn hướng về cực (+) pin."
+                    ? $"Gợi ý 1{costNote}: Mở K [E] trước khi đổi pin hoặc di chuyển dụng cụ. Chốt (+) luôn hướng về cực (+) pin."
                     : _currentHintLevel == 2
-                        ? "Gợi ý 2: Kiểm tra dây nối đã bắc qua ô A còn lại chưa, và Vôn kế đã đặt đúng V•NGUỒN hay V•ĐÈN chưa."
-                        : "Gợi ý 3: Đóng K [E], đợi số đo hiện rõ trên đồng hồ rồi bấm [Tab] → \"Ghi số đo\".";
+                        ? $"Gợi ý 2{costNote}: Kiểm tra dây nối đã bắc qua ô A còn lại chưa, và Vôn kế đã đặt đúng V•NGUỒN hay V•ĐÈN chưa."
+                        : $"Gợi ý 3{costNote}: Đóng K [E], đợi số đo hiện rõ trên đồng hồ rồi bấm [Tab] → \"Ghi số đo\".";
+            }
+        }
+
+        private void RefreshDiagnosisButtons(FaultCircuitPreset preset)
+        {
+            if (_diagnosisFeedback != null)
+            {
+                _diagnosisFeedback.text = "Theo em lỗi là gì?";
+                _diagnosisFeedback.color = new Color(1f, 0.90f, 0.55f);
+            }
+
+            for (int i = 0; i < _diagnosisBtns.Length; i++)
+            {
+                if (_diagnosisBtns[i] == null) continue;
+                bool active = preset != null && preset.DiagnosisOptions != null && i < preset.DiagnosisOptions.Length;
+                _diagnosisBtns[i].gameObject.SetActive(active);
+                if (!active) continue;
+
+                var lbl = _diagnosisBtns[i].GetComponentInChildren<TMP_Text>();
+                if (lbl != null) lbl.text = preset.DiagnosisOptions[i];
+
+                int choiceIdx = i;
+                _diagnosisBtns[i].onClick.RemoveAllListeners();
+                _diagnosisBtns[i].onClick.AddListener(() =>
+                {
+                    if (_sim.AnswerFaultDiagnosis(choiceIdx, out bool ok) && _diagnosisFeedback != null)
+                    {
+                        _diagnosisFeedback.text = ok
+                            ? "[Đúng] Giờ em hãy sửa mạch rồi bấm Xác nhận đã sửa!"
+                            : "[Chưa đúng] Quan sát lại đèn và kim đồng hồ nhé.";
+                        _diagnosisFeedback.color = ok ? new Color(0.55f, 0.96f, 0.68f) : new Color(1f, 0.62f, 0.45f);
+                    }
+                });
             }
         }
 
@@ -345,10 +408,11 @@ namespace Bai25.UI
             if (_sim.ConfirmFaultFixed(_bench.BuildSnapshot(), _sim.LatestEvaluation, out SolutionEntry? sol))
             {
                 if (sol.HasValue) ShowSolutionCard(sol.Value);
-                if (_sim.Stage == LessonStage.Stage3FaultFinding)
+                var next = _sim.GetCurrentFaultPreset();
+                if (next != null)
                 {
-                    var next = _sim.GetCurrentFaultPreset();
-                    if (next != null) _bench.ApplyFaultPreset(next);
+                    if (_bench != null) _bench.ApplyFaultPreset(next);
+                    RefreshDiagnosisButtons(next);
                 }
                 UpdateStagePromptText();
             }
@@ -357,10 +421,14 @@ namespace Bai25.UI
         private void OnFaultSkipClicked()
         {
             _sim.SkipCurrentFault();
-            if (_sim.Stage == LessonStage.Stage3FaultFinding && _bench != null)
+            if (_sim.Stage == LessonStage.Stage3FaultFinding)
             {
                 var next = _sim.GetCurrentFaultPreset();
-                if (next != null) _bench.ApplyFaultPreset(next);
+                if (next != null)
+                {
+                    if (_bench != null) _bench.ApplyFaultPreset(next);
+                    RefreshDiagnosisButtons(next);
+                }
             }
             UpdateStagePromptText();
         }
@@ -452,7 +520,7 @@ namespace Bai25.UI
                     "Đổi thang A", () => { _draftParams.AmmeterMaxAmps = _draftParams.AmmeterMaxAmps == 0.6m ? 3.0m : 0.6m; RefreshDraftUi(); },
                     "Đổi thang V", () => { _draftParams.VoltmeterMaxVolts = _draftParams.VoltmeterMaxVolts == 7.5m ? 15.0m : 7.5m; RefreshDraftUi(); });
 
-                BuildParamRow(_modalContentArea, 0.36f,
+                BuildParamRow(_modalContentArea, 0.42f,
                     $"Bảng 25.2 đo: Pin {_draftParams.VoltageBatteryIndexA + 1} & Pin {_draftParams.VoltageBatteryIndexB + 1} | Lời giải: {(_draftParams.SolutionMode == SolutionDisplayMode.AfterEachCell ? "Sau mỗi ô" : "Cuối bài")}",
                     "Chọn 2 mức pin để so sánh U nguồn và U đèn; chọn thời điểm hiện Lời giải.",
                     "Đổi 2 pin", () =>
@@ -467,6 +535,20 @@ namespace Bai25.UI
                             ? SolutionDisplayMode.AtEnd : SolutionDisplayMode.AfterEachCell;
                         RefreshDraftUi();
                     });
+
+                // Bảng I dự kiến theo 3 mức pin để người chơi tự đối chiếu với thang đo
+                var sb = new StringBuilder("I dự kiến (I = U / R):  ");
+                for (int i = 0; i < 3; i++)
+                {
+                    decimal u = _draftParams.BatteryVolts[i];
+                    decimal rawI = u / _draftParams.LampResistanceOhms;
+                    decimal roundedI = CircuitMath.RoundCurrent(rawI);
+                    string colorHex = rawI > _draftParams.AmmeterMaxAmps ? "#FF7070" : "#80F5B0";
+                    if (i > 0) sb.Append("   |   ");
+                    sb.Append($"U{i + 1}={LessonFormat.Volts(u)}V → <color={colorHex}>{LessonFormat.Amps(roundedI)} A</color>");
+                }
+                TMP_Text expectedText = CreateText("ExpectedI", _modalContentArea, sb.ToString(), 15, Color.white, TextAlignmentOptions.Center);
+                SetRect(expectedText.rectTransform, new Vector2(0.04f, 0.23f), new Vector2(0.96f, 0.30f));
 
                 bool valid = _draftParams.Validate(out string err);
                 errText.text = valid ? string.Empty : err;
@@ -561,6 +643,8 @@ namespace Bai25.UI
         {
             var score = _sim.CalculateScore();
             string stars = $"{score.Stars}/3 sao";
+            int totalSec = Mathf.RoundToInt(score.ElapsedSeconds);
+            string timeLabel = $"{totalSec / 60:00}:{totalSec % 60:00}";
             string praise = score.TotalScore >= 85
                 ? "Xuất sắc! Em đã làm đủ hai bảng và sửa hết lỗi."
                 : score.TotalScore >= 60
@@ -570,17 +654,17 @@ namespace Bai25.UI
             _modalTitle.text = $"KẾT QUẢ BÀI 25: {score.TotalScore}/100 ĐIỂM  ({stars})";
             _modalBody.text =
                 $"{praise}\n" +
-                $"• Bảng kết quả: {score.TableScore}/40 | Tìm lỗi: {score.FaultScore}/24 | Trắc nghiệm: {score.QuizScore}/18 | Không gợi ý: {score.NoHintBonus}/10 | Tốc độ: {score.SpeedBonus}/8\n" +
-                "Nhận xét 1: Trong mạch nối tiếp, cường độ dòng điện như nhau tại mọi điểm.\n" +
-                "Nhận xét 2: Pin có U càng lớn thì I càng mạnh, đèn càng sáng; hiệu điện thế hai đầu đèn bằng U nguồn.";
+                $"• Điểm: Bảng {score.TableScore}/40 | Tìm lỗi {score.FaultScore}/24 | Trắc nghiệm {score.QuizScore}/18 | Gợi ý {score.NoHintBonus}/10 | Tốc độ {score.SpeedBonus}/8\n" +
+                $"• Thời gian: {timeLabel} | Số lần dùng gợi ý: {score.HintCount}\n" +
+                "Nhận xét 1: Trong mạch nối tiếp, I như nhau tại mọi điểm. Nhận xét 2: U nguồn tăng thì I tăng, đèn sáng hơn; U đèn = U nguồn.";
 
             TMP_Text detailText = CreateText("StepsList", _modalContentArea,
                 "Bấm \"Xem lời giải từng bước\" hoặc bấm từng ô ở bảng bên phải để xem chi tiết.",
                 14, new Color(0.88f, 0.94f, 1f), TextAlignmentOptions.TopLeft);
             SetRect(detailText.rectTransform, new Vector2(0.04f, 0.18f), new Vector2(0.96f, 0.95f));
 
-            Button viewStepsBtn = CreateButton("ViewSolutionsBtn", _modalContentArea, "Xem lời giải từng bước", AccentBlue, _font, 16);
-            SetRect(viewStepsBtn.GetComponent<RectTransform>(), new Vector2(0.06f, 0.02f), new Vector2(0.42f, 0.14f));
+            Button viewStepsBtn = CreateButton("ViewSolutionsBtn", _modalContentArea, "Lời giải từng bước", AccentBlue, _font, 14);
+            SetRect(viewStepsBtn.GetComponent<RectTransform>(), new Vector2(0.04f, 0.02f), new Vector2(0.28f, 0.14f));
             viewStepsBtn.onClick.AddListener(() =>
             {
                 var sb = new StringBuilder();
@@ -594,18 +678,31 @@ namespace Bai25.UI
                 detailText.text = sb.Length > 0 ? sb.ToString() : "Chưa có ô nào được ghi (bạn đã nhảy nhanh qua chặng).";
             });
 
-            Button closeBtn = CreateButton("CloseResultsBtn", _modalContentArea, "Đóng", AccentBlue, _font, 16);
-            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(0.45f, 0.02f), new Vector2(0.68f, 0.14f));
+            Button closeBtn = CreateButton("CloseResultsBtn", _modalContentArea, "Đóng", AccentBlue, _font, 14);
+            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(0.30f, 0.02f), new Vector2(0.45f, 0.14f));
             closeBtn.onClick.AddListener(HideModal);
 
-            Button replayBtn = CreateButton("ReplayBtn", _modalContentArea, "Chơi lại", AccentGreen, _font, 16);
-            SetRect(replayBtn.GetComponent<RectTransform>(), new Vector2(0.71f, 0.02f), new Vector2(0.94f, 0.14f));
+            Button changeParamsBtn = CreateButton("ChangeParamsBtn", _modalContentArea, "Đổi tham số", AccentAmber, _font, 14);
+            SetRect(changeParamsBtn.GetComponent<RectTransform>(), new Vector2(0.47f, 0.02f), new Vector2(0.68f, 0.14f));
+            changeParamsBtn.onClick.AddListener(() =>
+            {
+                ResetTableVisuals();
+                _sim.Replay(keepParams: false, Time.unscaledTime);
+            });
+
+            Button replayBtn = CreateButton("ReplayKeepParamsBtn", _modalContentArea, "Chơi lại (giữ tham số)", AccentGreen, _font, 14);
+            SetRect(replayBtn.GetComponent<RectTransform>(), new Vector2(0.70f, 0.02f), new Vector2(0.96f, 0.14f));
             replayBtn.onClick.AddListener(() =>
             {
-                foreach (var kv in _cellTexts) kv.Value.text = "--";
-                foreach (var kv in _cellBgs) kv.Value.color = CellMissing;
-                _sim.ResetAll(Time.unscaledTime);
+                ResetTableVisuals();
+                _sim.Replay(keepParams: true, Time.unscaledTime);
             });
+        }
+
+        private void ResetTableVisuals()
+        {
+            foreach (var kv in _cellTexts) kv.Value.text = "--";
+            foreach (var kv in _cellBgs) kv.Value.color = CellMissing;
         }
 
         private void HideModal()
@@ -659,6 +756,11 @@ namespace Bai25.UI
             _recordBtn.onClick.AddListener(OnRecordClicked);
             _recordBtn.interactable = false;
 
+            _continueStage2Btn = CreateButton("ContinueStage2Btn", _sidePanel.transform, "Tiếp tục → Chặng 2", AccentGreen, _font, 13);
+            SetRect(_continueStage2Btn.GetComponent<RectTransform>(), new Vector2(0.04f, 0.62f), new Vector2(0.42f, 0.68f));
+            _continueStage2Btn.onClick.AddListener(() => _sim.ConfirmAdvanceToStage2());
+            _continueStage2Btn.gameObject.SetActive(false);
+
             _hintBtn = CreateButton("HintBtn", _sidePanel.transform, "Gợi ý", AccentAmber, _font, 14);
             SetRect(_hintBtn.GetComponent<RectTransform>(), new Vector2(0.44f, 0.62f), new Vector2(0.69f, 0.68f));
             _hintBtn.onClick.AddListener(OnHintClicked);
@@ -678,6 +780,20 @@ namespace Bai25.UI
             SetRect(_faultSkipBtn.GetComponent<RectTransform>(), new Vector2(0.63f, 0f), new Vector2(1f, 1f));
             _faultSkipBtn.onClick.AddListener(OnFaultSkipClicked);
             _faultButtonsRow.SetActive(false);
+
+            _diagnosisRow = new GameObject("FaultDiagnosisRow");
+            _diagnosisRow.transform.SetParent(_sidePanel.transform, false);
+            RectTransform dRt = _diagnosisRow.AddComponent<RectTransform>();
+            SetRect(dRt, new Vector2(0.04f, 0.54f), new Vector2(0.96f, 0.615f));
+            _diagnosisFeedback = CreateText("DiagPrompt", _diagnosisRow.transform, "Theo em lỗi là gì?", 12, new Color(1f, 0.90f, 0.55f), TextAlignmentOptions.Left);
+            SetRect(_diagnosisFeedback.rectTransform, new Vector2(0f, 0.56f), new Vector2(1f, 1f));
+            for (int i = 0; i < 3; i++)
+            {
+                float xMin = i * 0.34f;
+                _diagnosisBtns[i] = CreateButton($"Diag_{i}", _diagnosisRow.transform, $"Lỗi {i + 1}", AccentBlue, _font, 11);
+                SetRect(_diagnosisBtns[i].GetComponent<RectTransform>(), new Vector2(xMin, 0f), new Vector2(xMin + 0.32f, 0.52f));
+            }
+            _diagnosisRow.SetActive(false);
 
             _hintText = CreateText("HintText", _sidePanel.transform, string.Empty, 13, new Color(1f, 0.90f, 0.50f), TextAlignmentOptions.TopLeft);
             SetRect(_hintText.rectTransform, new Vector2(0.04f, 0.54f), new Vector2(0.96f, 0.61f));

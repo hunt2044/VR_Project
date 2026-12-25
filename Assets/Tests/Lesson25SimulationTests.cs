@@ -65,21 +65,75 @@ namespace Bai25.Tests
         }
 
         [Test]
-        public void OverScale_BlocksRecordingWithReason()
+        public void Stage2Validation_RejectsParamsExceedingAmmeterOrVoltmeterScale()
+        {
+            var p = new LessonParams();
+            p.BatteryVolts = new[] { 1.5m, 3.0m, 6.0m };
+            p.LampResistanceOhms = 6m; // 6 / 6 = 1.0 A > 0.6 A
+            p.AmmeterMaxAmps = 0.6m;
+            Assert.IsFalse(p.Validate(out string errA));
+            Assert.IsTrue(errA.Contains("3 A"));
+
+            p.ResetDefaults();
+            p.BatteryVolts = new[] { 1.5m, 3.0m, 9.0m };
+            p.VoltmeterMaxVolts = 7.5m;
+            Assert.IsFalse(p.Validate(out string errV));
+            Assert.IsTrue(errV.Contains("15 V"));
+
+            // Đổi sang thang 3 A và 15 V thì hợp lệ
+            p.LampResistanceOhms = 6m;
+            p.AmmeterMaxAmps = 3.0m;
+            p.VoltmeterMaxVolts = 15.0m;
+            Assert.IsTrue(p.Validate(out string errOk), errOk);
+        }
+
+        [Test]
+        public void Stage1_DeferredAdvance_HintScoring_AndReplayModes()
         {
             var sim = new Lesson25Simulation();
-            var p = sim.Params.Clone();
-            p.BatteryVolts = new[] { 1.5m, 3.0m, 9.0m };
-            p.LampResistanceOhms = 6m; // 9 / 6 = 1.5 A > 0.6 A
-            p.AmmeterMaxAmps = 0.6m;
-            Assert.IsTrue(sim.ApplyParameters(p, out _));
+            Assert.IsTrue(sim.StartExperiment(0f, out _));
+
+            // Deferred advance ở Chặng 1
+            sim.EvaluateBoard(MakeBoard(0, 1.5m, ammeterPos1: true));
+            Assert.IsTrue(sim.CommitCurrentMeasurement(out _, autoAdvance: false));
+            sim.EvaluateBoard(MakeBoard(0, 1.5m, ammeterPos1: false, ammeterPos2: true));
+            Assert.IsTrue(sim.CommitCurrentMeasurement(out _, autoAdvance: false));
+            Assert.AreEqual(LessonStage.Stage1Guided, sim.Stage);
+            Assert.IsTrue(sim.IsStage1PendingAdvance);
+
+            sim.ConfirmAdvanceToStage2();
+            Assert.AreEqual(LessonStage.Stage2Independent, sim.Stage);
+
+            // Mức 1 miễn phí; mức 2 và 3 trừ 3 điểm/lần
+            sim.RegisterHintUsed(1);
+            Assert.AreEqual(10, sim.CalculateScore().NoHintBonus);
+            sim.RegisterHintUsed(2);
+            Assert.AreEqual(7, sim.CalculateScore().NoHintBonus);
+            sim.RegisterHintUsed(3);
+            Assert.AreEqual(4, sim.CalculateScore().NoHintBonus);
+
+            // Chơi lại giữ tham số -> vào thẳng Chặng 1; đổi tham số -> Cảnh 2
+            sim.Replay(keepParams: true);
+            Assert.AreEqual(LessonStage.Stage1Guided, sim.Stage);
+            sim.Replay(keepParams: false);
+            Assert.AreEqual(LessonStage.ConfigureParams, sim.Stage);
+        }
+
+        [Test]
+        public void FaultDiagnosis_AcceptsCorrectChoice()
+        {
+            var sim = new Lesson25Simulation();
             Assert.IsTrue(sim.StartExperiment(0f, out _));
             sim.SkipToNextStage(); // -> Stage 2
+            sim.SkipToNextStage(); // -> Stage 3 (Mạch 1: K đang mở)
 
-            var eval = sim.EvaluateBoard(MakeBoard(batteryIndex: 2, batteryVolts: 9.0m, ammeterPos1: true));
-            Assert.IsTrue(eval.IsAmmeterOverScale);
-            Assert.IsFalse(eval.CanRecord);
-            Assert.AreEqual(MeasurementEligibilityReason.OverScale, eval.Reason);
+            Assert.IsTrue(sim.AnswerFaultDiagnosis(1, out bool wrong));
+            Assert.IsFalse(wrong);
+            Assert.IsFalse(sim.IsCurrentFaultDiagnosed);
+
+            Assert.IsTrue(sim.AnswerFaultDiagnosis(0, out bool right));
+            Assert.IsTrue(right);
+            Assert.IsTrue(sim.IsCurrentFaultDiagnosed);
         }
 
         [Test]

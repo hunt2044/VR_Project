@@ -71,6 +71,9 @@ namespace Bai25.Lab
         public int QuizCorrectCount { get; private set; }
         public bool UsedHint { get; private set; }
         public int HintCount { get; private set; }
+        public int HintPenaltyPoints { get; private set; }
+        public bool IsStage1PendingAdvance { get; private set; }
+        public bool IsCurrentFaultDiagnosed { get; private set; }
         public float ExperimentStartTime { get; private set; }
         public float ExperimentEndTime { get; private set; }
 
@@ -81,14 +84,34 @@ namespace Bai25.Lab
 
         public event Action StageChanged;
         public event Action ParamsChanged;
+        public event Action EquipmentInspected;
         public event Action<ReportCellId, decimal, SolutionEntry> CellRecorded;
 
         public Lesson25Simulation()
         {
-            RebuildPresetsAndQuiz();
+            RebuildPresetsAndQuiz(shuffleQuiz: false);
         }
 
         public void ResetAll(float currentTimeSeconds = 0f)
+        {
+            ResetProgress(currentTimeSeconds);
+            Stage = LessonStage.EnterClass;
+            RebuildPresetsAndQuiz(shuffleQuiz: true);
+            StageChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Chơi lại bỏ qua Cảnh 0 và Cảnh 1: giữ tham số (vào thẳng Chặng 1) hoặc đổi tham số (vào Cảnh 2).
+        /// </summary>
+        public void Replay(bool keepParams, float currentTimeSeconds = 0f)
+        {
+            ResetProgress(currentTimeSeconds);
+            Stage = keepParams ? LessonStage.Stage1Guided : LessonStage.ConfigureParams;
+            RebuildPresetsAndQuiz(shuffleQuiz: true);
+            StageChanged?.Invoke();
+        }
+
+        private void ResetProgress(float currentTimeSeconds)
         {
             _inspectedDevices.Clear();
             _recordedValues.Clear();
@@ -100,11 +123,11 @@ namespace Bai25.Lab
             QuizCorrectCount = 0;
             UsedHint = false;
             HintCount = 0;
+            HintPenaltyPoints = 0;
+            IsStage1PendingAdvance = false;
+            IsCurrentFaultDiagnosed = false;
             ExperimentStartTime = currentTimeSeconds;
             ExperimentEndTime = currentTimeSeconds;
-            Stage = LessonStage.EnterClass;
-            RebuildPresetsAndQuiz();
-            StageChanged?.Invoke();
         }
 
         public void StartClass()
@@ -118,6 +141,11 @@ namespace Bai25.Lab
 
         public bool MarkEquipmentInspected(LabDeviceKind kind)
         {
+            if (Stage != LessonStage.InspectEquipment)
+            {
+                return false;
+            }
+
             if (kind != LabDeviceKind.Battery &&
                 kind != LabDeviceKind.Switch &&
                 kind != LabDeviceKind.Ammeter &&
@@ -128,7 +156,12 @@ namespace Bai25.Lab
             }
 
             bool added = _inspectedDevices.Add(kind);
-            if (Stage == LessonStage.InspectEquipment && _inspectedDevices.Count >= 5)
+            if (added)
+            {
+                EquipmentInspected?.Invoke();
+            }
+
+            if (_inspectedDevices.Count >= 5)
             {
                 Stage = LessonStage.ConfigureParams;
                 StageChanged?.Invoke();
@@ -421,7 +454,7 @@ namespace Bai25.Lab
             eval.StatusMessage = $"Sẵn sàng ghi I = {LessonFormat.Amps(eval.RecordValue)} A.";
         }
 
-        public bool CommitCurrentMeasurement(out SolutionEntry? solution, float currentTimeSeconds = 0f)
+        public bool CommitCurrentMeasurement(out SolutionEntry? solution, float currentTimeSeconds = 0f, bool autoAdvance = true)
         {
             solution = null;
             LiveCircuitEvaluation eval = LatestEvaluation;
@@ -441,17 +474,35 @@ namespace Bai25.Lab
                 _recordedValues.ContainsKey(ReportCellId.I_B0_Pos1) &&
                 _recordedValues.ContainsKey(ReportCellId.I_B0_Pos2))
             {
-                Stage = LessonStage.Stage2Independent;
-                StageChanged?.Invoke();
+                if (autoAdvance)
+                {
+                    Stage = LessonStage.Stage2Independent;
+                    StageChanged?.Invoke();
+                }
+                else
+                {
+                    IsStage1PendingAdvance = true;
+                }
             }
             else if (Stage == LessonStage.Stage2Independent && _recordedValues.Count >= 10)
             {
                 CurrentFaultIndex = 0;
+                IsCurrentFaultDiagnosed = false;
                 Stage = LessonStage.Stage3FaultFinding;
                 StageChanged?.Invoke();
             }
 
             return true;
+        }
+
+        public void ConfirmAdvanceToStage2()
+        {
+            if (Stage == LessonStage.Stage1Guided && IsStage1PendingAdvance)
+            {
+                IsStage1PendingAdvance = false;
+                Stage = LessonStage.Stage2Independent;
+                StageChanged?.Invoke();
+            }
         }
 
         public bool TryGetSolutionForCell(ReportCellId cellId, out SolutionEntry entry)
@@ -517,9 +568,27 @@ namespace Bai25.Lab
             }
         }
 
+        public bool AnswerFaultDiagnosis(int optionIndex, out bool isCorrect)
+        {
+            FaultCircuitPreset preset = GetCurrentFaultPreset();
+            if (preset == null || preset.DiagnosisOptions == null || optionIndex < 0 || optionIndex >= preset.DiagnosisOptions.Length)
+            {
+                isCorrect = false;
+                return false;
+            }
+
+            isCorrect = optionIndex == preset.CorrectDiagnosisIndex;
+            if (isCorrect)
+            {
+                IsCurrentFaultDiagnosed = true;
+            }
+            return true;
+        }
+
         private void AdvanceFaultOrQuiz()
         {
             CurrentFaultIndex++;
+            IsCurrentFaultDiagnosed = false;
             if (CurrentFaultIndex >= _faultPresets.Count)
             {
                 CurrentQuizIndex = 0;
@@ -570,10 +639,17 @@ namespace Bai25.Lab
             return true;
         }
 
-        public void RegisterHintUsed()
+        /// <summary>
+        /// Mức 1 miễn phí (tránh ngại bấm gợi ý); từ mức 2 trở đi mỗi lần trừ 3 điểm (tối đa mất 10 điểm).
+        /// </summary>
+        public void RegisterHintUsed(int level = 1)
         {
             UsedHint = true;
             HintCount++;
+            if (level >= 2)
+            {
+                HintPenaltyPoints = Math.Min(10, HintPenaltyPoints + 3);
+            }
         }
 
         public LessonScoreBreakdown CalculateScore()
@@ -584,8 +660,10 @@ namespace Bai25.Lab
                 TableScore = Math.Min(10, _recordedValues.Count) * 4,
                 FaultScore = Math.Min(4, FaultFixedCount) * 6,
                 QuizScore = Math.Min(3, QuizCorrectCount) * 6,
-                NoHintBonus = UsedHint ? 0 : 10,
-                SpeedBonus = elapsed <= 480f ? 8 : 0
+                NoHintBonus = Math.Max(0, 10 - HintPenaltyPoints),
+                SpeedBonus = elapsed <= 480f ? 8 : 0,
+                ElapsedSeconds = elapsed,
+                HintCount = HintCount
             };
         }
 
@@ -656,7 +734,7 @@ namespace Bai25.Lab
                    batteryIndex == 1 ? ReportCellId.I_B1_Pos2 : ReportCellId.I_B2_Pos2;
         }
 
-        private void RebuildPresetsAndQuiz()
+        private void RebuildPresetsAndQuiz(bool shuffleQuiz = false)
         {
             decimal u0 = Params.BatteryVolts[0];
             decimal u1 = Params.BatteryVolts[1];
@@ -680,6 +758,8 @@ namespace Bai25.Lab
                 HintLevel1 = "Đèn chưa sáng. Dòng điện có đi qua được một mạch hở không?",
                 HintLevel2Device = "Công tắc K",
                 HintLevel3Action = "Nhắm vào công tắc K và bấm [E] để đóng mạch.",
+                DiagnosisOptions = new[] { "Công tắc K đang mở", "Ampe kế ngược cực", "Thiếu bóng đèn" },
+                CorrectDiagnosisIndex = 0,
                 FixedSolution = new SolutionEntry(
                     "Đã sửa Mạch 1",
                     "kiểm tra trạng thái công tắc K.",
@@ -701,6 +781,8 @@ namespace Bai25.Lab
                 HintLevel1 = "Kim quay ngược. Dòng điện đi vào chốt nào của ampe kế?",
                 HintLevel2Device = "Ampe kế",
                 HintLevel3Action = "Mở K [E], nhắm Ampe kế bấm [R] để xoay đúng cực, rồi đóng K lại.",
+                DiagnosisOptions = new[] { "Công tắc K đang mở", "Ampe kế ngược cực", "Vôn kế ngược cực" },
+                CorrectDiagnosisIndex = 1,
                 FixedSolution = new SolutionEntry(
                     "Đã sửa Mạch 2",
                     "đảo lại chiều cực của Ampe kế.",
@@ -723,6 +805,8 @@ namespace Bai25.Lab
                 HintLevel1 = "Chốt (+) của vôn kế phải nối về phía nào của nguồn điện?",
                 HintLevel2Device = "Vôn kế",
                 HintLevel3Action = "Mở K [E], nhắm Vôn kế bấm [R] để xoay đúng cực, rồi đóng K.",
+                DiagnosisOptions = new[] { "Thiếu pin", "Ampe kế ngược cực", "Vôn kế ngược cực" },
+                CorrectDiagnosisIndex = 2,
                 FixedSolution = new SolutionEntry(
                     "Đã sửa Mạch 3",
                     "đảo lại chiều cực của Vôn kế.",
@@ -743,6 +827,8 @@ namespace Bai25.Lab
                 HintLevel1 = "Mạch có đủ pin, công tắc và bóng đèn chưa?",
                 HintLevel2Device = "Ô lắp bóng đèn",
                 HintLevel3Action = "Mở K [E], nhấc bóng đèn trên bàn đặt vào ô Đèn trên bảng mạch rồi đóng K.",
+                DiagnosisOptions = new[] { "Ô đèn đang trống", "Vôn kế ngược cực", "Công tắc K đang mở" },
+                CorrectDiagnosisIndex = 0,
                 FixedSolution = new SolutionEntry(
                     "Đã sửa Mạch 4",
                     "lắp lại bóng đèn vào ô đèn trên bảng mạch.",
@@ -750,51 +836,150 @@ namespace Bai25.Lab
                     "Thiếu bóng đèn thì mạch hở (I = 0); lắp đủ thiết bị mạch mới hoạt động.")
             });
 
+            var pool = new List<QuizQuestion>
+            {
+                new QuizQuestion
+                {
+                    Id = 1,
+                    Prompt = $"Với bóng đèn {LessonFormat.Ohms(r)} Ω, ampe kế mắc nối tiếp ở vị trí (1) và (2) cho số chỉ thế nào?",
+                    Options = new[]
+                    {
+                        "Vị trí (1) lớn hơn.",
+                        "Vị trí (2) lớn hơn.",
+                        "Bằng nhau.",
+                        "Phụ thuộc màu dây."
+                    },
+                    CorrectIndex = 2,
+                    Explanation = "Trong mạch nối tiếp, cường độ dòng điện có giá trị như nhau tại mọi điểm."
+                },
+                new QuizQuestion
+                {
+                    Id = 2,
+                    Prompt = "Muốn đo hiệu điện thế giữa hai đầu bóng đèn, vôn kế phải mắc thế nào?",
+                    Options = new[]
+                    {
+                        "Nối tiếp với đèn.",
+                        "Song song với đèn, chốt (+) về phía cực (+) của nguồn.",
+                        "Song song với công tắc.",
+                        "Mắc ở đâu cũng được."
+                    },
+                    CorrectIndex = 1,
+                    Explanation = "Vôn kế đo hiệu điện thế giữa hai điểm nên phải mắc song song với vật cần đo."
+                },
+                new QuizQuestion
+                {
+                    Id = 3,
+                    Prompt = $"Khi tăng pin lần lượt {LessonFormat.Volts(u0)} V → {LessonFormat.Volts(u1)} V → {LessonFormat.Volts(u2)} V với đèn {LessonFormat.Ohms(r)} Ω, cường độ dòng điện thay đổi ra sao?",
+                    Options = new[]
+                    {
+                        "Giảm dần.",
+                        "Không đổi.",
+                        $"Tăng dần ({LessonFormat.Amps(i0)} → {LessonFormat.Amps(i1)} → {LessonFormat.Amps(i2)} A).",
+                        "Chỉ tăng ở lần đầu."
+                    },
+                    CorrectIndex = 2,
+                    Explanation = "Hiệu điện thế càng lớn, dòng điện qua đèn càng mạnh (I = U / R) nên đèn càng sáng."
+                },
+                new QuizQuestion
+                {
+                    Id = 4,
+                    Prompt = "Khi công tắc K mở, vôn kế mắc trực tiếp hai cực của pin chỉ giá trị nào?",
+                    Options = new[]
+                    {
+                        "0,0 V.",
+                        $"Bằng hiệu điện thế của pin ({LessonFormat.Volts(u1)} V với pin {LessonFormat.Volts(u1)} V).",
+                        "Gấp đôi hiệu điện thế của pin.",
+                        "Không xác định."
+                    },
+                    CorrectIndex = 1,
+                    Explanation = "Hai cực pin luôn có hiệu điện thế dù mạch hở, nên vôn kế mắc hai cực vẫn có số chỉ."
+                },
+                new QuizQuestion
+                {
+                    Id = 5,
+                    Prompt = $"Với pin {LessonFormat.Volts(u2)} V và đèn {LessonFormat.Ohms(r)} Ω, nếu dòng điện đo được là {LessonFormat.Amps(i2)} A thì nên chọn thang ampe kế nào?",
+                    Options = new[]
+                    {
+                        "Thang nhỏ hơn nhiều so với dòng cần đo.",
+                        i2 <= 0.6m ? "Thang 0 – 0,6 A." : "Thang 0 – 3 A.",
+                        "Không cần quan tâm thang đo.",
+                        "Dùng vôn kế thay cho ampe kế."
+                    },
+                    CorrectIndex = 1,
+                    Explanation = "Luôn chọn thang đo lớn hơn hoặc bằng giá trị cần đo nhưng không quá lớn để đọc rõ."
+                },
+                new QuizQuestion
+                {
+                    Id = 6,
+                    Prompt = "Điều gì xảy ra nếu mắc ngược cực (+) và (−) của ampe kế trong mạch kín?",
+                    Options = new[]
+                    {
+                        "Đèn tự tắt ngay.",
+                        "Kim ampe kế quay ngược chiều và có thể làm hỏng dụng cụ.",
+                        "Số chỉ ampe kế tăng gấp đôi.",
+                        "Không có hiện tượng gì khác."
+                    },
+                    CorrectIndex = 1,
+                    Explanation = "Dòng điện phải đi vào chốt (+) và ra ở chốt (−) của ampe kế để kim quay đúng chiều."
+                }
+            };
+
             _quizQuestions.Clear();
-            _quizQuestions.Add(new QuizQuestion
+            if (!shuffleQuiz)
             {
-                Id = 1,
-                Prompt = $"Câu 1: Với bóng đèn {LessonFormat.Ohms(r)} Ω, ampe kế mắc nối tiếp ở vị trí (1) và (2) cho số chỉ thế nào?",
-                Options = new[]
+                for (int i = 0; i < 3; i++)
                 {
-                    "A. Vị trí (1) lớn hơn.",
-                    "B. Vị trí (2) lớn hơn.",
-                    "C. Bằng nhau.",
-                    "D. Phụ thuộc màu dây."
-                },
-                CorrectIndex = 2,
-                Explanation = "Trong mạch nối tiếp, cường độ dòng điện có giá trị như nhau tại mọi điểm."
-            });
+                    _quizQuestions.Add(FormatQuestionOptions(pool[i], i + 1, shuffleOptions: false, null));
+                }
+                return;
+            }
 
-            _quizQuestions.Add(new QuizQuestion
+            var rng = new Random();
+            for (int i = pool.Count - 1; i > 0; i--)
             {
-                Id = 2,
-                Prompt = "Câu 2: Muốn đo hiệu điện thế giữa hai đầu bóng đèn, vôn kế phải mắc thế nào?",
-                Options = new[]
-                {
-                    "A. Nối tiếp với đèn.",
-                    "B. Song song với đèn, chốt (+) về phía cực (+) của nguồn.",
-                    "C. Song song với công tắc.",
-                    "D. Mắc ở đâu cũng được."
-                },
-                CorrectIndex = 1,
-                Explanation = "Vôn kế đo hiệu điện thế giữa hai điểm nên phải mắc song song với vật cần đo."
-            });
+                int j = rng.Next(i + 1);
+                var tmp = pool[i];
+                pool[i] = pool[j];
+                pool[j] = tmp;
+            }
 
-            _quizQuestions.Add(new QuizQuestion
+            for (int i = 0; i < 3; i++)
             {
-                Id = 3,
-                Prompt = $"Câu 3: Khi tăng pin lần lượt {LessonFormat.Volts(u0)} V → {LessonFormat.Volts(u1)} V → {LessonFormat.Volts(u2)} V với đèn {LessonFormat.Ohms(r)} Ω, cường độ dòng điện thay đổi ra sao?",
-                Options = new[]
+                _quizQuestions.Add(FormatQuestionOptions(pool[i], i + 1, shuffleOptions: true, rng));
+            }
+        }
+
+        private static QuizQuestion FormatQuestionOptions(QuizQuestion src, int number, bool shuffleOptions, Random rng)
+        {
+            string[] letters = { "A", "B", "C", "D" };
+            var indices = new[] { 0, 1, 2, 3 };
+            if (shuffleOptions && rng != null)
+            {
+                for (int i = indices.Length - 1; i > 0; i--)
                 {
-                    "A. Giảm dần.",
-                    "B. Không đổi.",
-                    $"C. Tăng dần ({LessonFormat.Amps(i0)} → {LessonFormat.Amps(i1)} → {LessonFormat.Amps(i2)} A).",
-                    "D. Chỉ tăng ở lần đầu."
-                },
-                CorrectIndex = 2,
-                Explanation = "Hiệu điện thế càng lớn, dòng điện qua đèn càng mạnh (I = U / R) nên đèn càng sáng."
-            });
+                    int j = rng.Next(i + 1);
+                    int tmp = indices[i];
+                    indices[i] = indices[j];
+                    indices[j] = tmp;
+                }
+            }
+
+            var newOpts = new string[4];
+            int newCorrect = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                newOpts[i] = $"{letters[i]}. {src.Options[indices[i]]}";
+                if (indices[i] == src.CorrectIndex) newCorrect = i;
+            }
+
+            return new QuizQuestion
+            {
+                Id = src.Id,
+                Prompt = $"Câu {number}: {src.Prompt}",
+                Options = newOpts,
+                CorrectIndex = newCorrect,
+                Explanation = src.Explanation
+            };
         }
     }
 }

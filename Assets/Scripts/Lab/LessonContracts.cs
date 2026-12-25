@@ -144,6 +144,23 @@ namespace Bai25.Lab
                 return false;
             }
 
+            // Chặn kẹt game ở Chặng 2: kiểm tra cả 3 mức pin đều nằm trong thang vôn kế và ampe kế.
+            for (int i = 0; i < 3; i++)
+            {
+                if (BatteryVolts[i] > VoltmeterMaxVolts)
+                {
+                    error = $"Pin {LessonFormat.Volts(BatteryVolts[i])} V vượt thang vôn kế {LessonFormat.Volts(VoltmeterMaxVolts)} V. Hãy đổi sang thang 15 V.";
+                    return false;
+                }
+
+                decimal current = BatteryVolts[i] / LampResistanceOhms;
+                if (current > AmmeterMaxAmps)
+                {
+                    error = $"Với pin {LessonFormat.Volts(BatteryVolts[i])} V và R = {LessonFormat.Ohms(LampResistanceOhms)} Ω: I ≈ {LessonFormat.Amps(current)} A vượt thang ampe kế {LessonFormat.Volts(AmmeterMaxAmps)} A. Hãy đổi sang thang 3 A.";
+                    return false;
+                }
+            }
+
             error = null;
             return true;
         }
@@ -187,6 +204,8 @@ namespace Bai25.Lab
         public string HintLevel1;
         public string HintLevel2Device;
         public string HintLevel3Action;
+        public string[] DiagnosisOptions;
+        public int CorrectDiagnosisIndex;
         public SolutionEntry FixedSolution;
     }
 
@@ -204,8 +223,10 @@ namespace Bai25.Lab
         public int TableScore;      // Max 40 (4 * 10 ô)
         public int FaultScore;      // Max 24 (6 * 4 mạch)
         public int QuizScore;       // Max 18 (6 * 3 câu)
-        public int NoHintBonus;     // 10 nếu chưa dùng gợi ý
+        public int NoHintBonus;     // Max 10 (mức 1 không trừ; mức 2/3 trừ 3 điểm/lần)
         public int SpeedBonus;      // 8 nếu < 8 phút
+        public float ElapsedSeconds;
+        public int HintCount;
         public int TotalScore => TableScore + FaultScore + QuizScore + NoHintBonus + SpeedBonus;
         public int Stars => TotalScore >= 85 ? 3 : (TotalScore >= 60 ? 2 : 1);
     }

@@ -110,3 +110,26 @@ Giữ nguyên toàn bộ nền tảng có sẵn từ `c66cd97` (bảng mạch ng
 - **Phiên bản Unity & Packages**:
   - Nâng `ProjectSettings/ProjectVersion.txt` từ `6000.6.4f1` lên `6000.6.7f1 (b22767f04f04)` cùng `Packages/manifest.json` và `Packages/packages-lock.json`.
 - **Kết quả kiểm tra font (`VietnameseFontSetup.VerifyBatch` trên `6000.6.7f1`)**: `ExitCode: 0` — đủ glyph cho toàn bộ `241/241` ký tự (`0` glyph thiếu).
+
+---
+
+## 7. Chặn kẹt game ở Cảnh 2 & cải thiện luồng học tập
+
+- **`Assets/Scripts/Lab/LessonContracts.cs`** (cập nhật):
+  - `LessonParams.Validate`: bổ sung kiểm tra `U[i] ≤ VoltmeterMaxVolts` và `U[i] / R ≤ AmmeterMaxAmps` cho **cả 3 mức pin**, báo lỗi đỏ rõ ràng và gợi ý đổi sang thang `15 V` / `3 A` để tránh kẹt ở Chặng 2.
+  - Bổ sung `DiagnosisOptions` / `CorrectDiagnosisIndex` cho `FaultCircuitPreset`, và `ElapsedSeconds` / `HintCount` cho `LessonScoreBreakdown`.
+- **`Assets/Scripts/Lab/Lesson25Simulation.cs`** (cập nhật):
+  - `MarkEquipmentInspected`: chỉ đếm khi đang ở `LessonStage.InspectEquipment`, phát event `EquipmentInspected` để cập nhật `1/5..5/5`.
+  - `CommitCurrentMeasurement(..., autoAdvance)`: hỗ trợ dừng chờ nút **Tiếp tục → Chặng 2** (`IsStage1PendingAdvance`, `ConfirmAdvanceToStage2()`) để người chơi kịp đọc lời giải cuối Chặng 1.
+  - `AnswerFaultDiagnosis`: kiểm tra chẩn đoán lỗi ở Chặng 3.
+  - `RegisterHintUsed(int level)`: mức 1 miễn phí; mức 2 và 3 trừ `3` điểm/lần (tối đa `10` điểm).
+  - Mở rộng ngân hàng trắc nghiệm từ **3 lên 6 câu** động, bốc ngẫu nhiên 3 câu và xáo trộn thứ tự đáp án khi `ResetAll` / `Replay`.
+  - Thêm `Replay(bool keepParams)`: bỏ qua Cảnh 0 & 1 (vào thẳng Chặng 1 hoặc Cảnh 2).
+- **`Assets/Scripts/UI/LessonHUDController.cs`** (cập nhật):
+  - Cảnh 2: hiển thị dòng **I dự kiến (`I = U / R`)** cho cả 3 mức pin (tô đỏ nếu vượt thang ampe kế).
+  - Cảnh 4: sửa mô tả thành *"Đo 8 ô còn lại (4 ô Bảng 25.1 + 4 ô Bảng 25.2), tổng 10/10"*.
+  - Cảnh 3: thêm nút **Tiếp tục → Chặng 2** kèm lời giải tổng kết `I tại A(1) = I tại A(2)`.
+  - Cảnh 5: thêm cụm 3 nút chẩn đoán *"Theo em lỗi là gì?"* cho từng mạch hỏng.
+  - Cảnh 7: hiện chi tiết từng mục điểm, **thời gian (`mm:ss`)**, **số lần dùng gợi ý**, và 2 nút **Chơi lại (giữ tham số)** / **Đổi tham số**.
+- **`Assets/Tests/Lesson25SimulationTests.cs`** (cập nhật):
+  - Thay test cũ bằng `Stage2Validation_RejectsParamsExceedingAmmeterOrVoltmeterScale`, thêm `Stage1_DeferredAdvance_HintScoring_AndReplayModes` và `FaultDiagnosis_AcceptsCorrectChoice`.
