@@ -174,3 +174,19 @@ Không thay đổi logic bài học, tính điểm hay máy trạng thái 8 cả
   - 3 bước (`Kiểm kê`, `Đo 10 ô`, `Tìm lỗi`) dùng badge/vòng tròn sinh bằng code (không dùng glyph `✓` bị thiếu trong font TMP).
   - Thanh tiến độ hiển thị `"Kiểm kê: x/5 dụng cụ"` ở Cảnh 1 và `"Đã ghi x/10 ô"` ở Chặng 1–2.
 - **Popup & Khung lời giải**: đồng bộ phong cách bảng phấn bo góc + viền gỗ cho Cảnh 0, 2, 6, 7 và `SolutionCard`.
+
+---
+
+## 11. Tái cấu trúc module (không đổi logic game)
+
+Tách hai file lớn nhất trong runtime thành các module ngắn, rõ trách nhiệm, bỏ các comment hiển nhiên:
+- **Từ `Lesson25Simulation.cs` (`888 → 496` dòng)**:
+  - `Assets/Scripts/Lab/LessonPresets.cs` (`258` dòng): 4 mạch hỏng và ngân hàng 6 câu trắc nghiệm + xáo trộn.
+  - `Assets/Scripts/Lab/LessonScoring.cs` (`82` dòng): tính điểm và tạo lời giải 3 dòng cho từng ô.
+  - `Assets/Scripts/Lab/Lesson25Simulation.cs` (`496` dòng): máy trạng thái 8 cảnh, `EvaluateBoard`, `EvaluateVoltmeterEligibility`, `EvaluateAmmeterEligibility`.
+- **Từ `LessonHUDController.cs` (`1.139 → 496` dòng)**:
+  - `Assets/Scripts/UI/ChalkboardStyle.cs` (`198` dòng): bảng màu, sinh sprite 9-slice/badge bằng code, helper dựng UI.
+  - `Assets/Scripts/UI/LessonReportTables.cs` (`107` dòng): Bảng 25.1 và Bảng 25.2.
+  - `Assets/Scripts/UI/LessonModals.cs` (`268` dòng): popup Cảnh 0, 2, 6, 7 và popup nhiệm vụ nhanh.
+  - `Assets/Scripts/UI/LessonHUDController.cs` (`496` dòng): điều phối panel phải, phím `H`/`N`, thanh tiến độ, chẩn đoán lỗi và gắn sự kiện.
+- **Kiểm tra**: Unity `6000.6.7f1` biên dịch sạch (`ExitCode: 0`), `Bai25.Tests` đạt **16/16 Passed**.
