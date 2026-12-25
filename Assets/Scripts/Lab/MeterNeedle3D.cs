@@ -20,6 +20,9 @@ namespace Bai25.Lab
         [SerializeField] private float maxAngleDeg = -55f;
 
         private float _targetAngle;
+        private float _currentAngle;
+        private float _angleVelocity;
+        private bool _isOverScale;
 
         public void Configure(Transform needle, TMP_Text readout, float maxVal, string meterUnit, string numFormat)
         {
@@ -28,6 +31,9 @@ namespace Bai25.Lab
             maxScale = maxVal;
             unit = meterUnit;
             format = numFormat;
+            _currentAngle = zeroAngleDeg;
+            _targetAngle = zeroAngleDeg;
+            _angleVelocity = 0f;
             SetValue(0m);
         }
 
@@ -38,6 +44,8 @@ namespace Bai25.Lab
 
         public void SetValue(decimal rawValue, bool reversedPolarity = false, bool overScale = false)
         {
+            _isOverScale = overScale && !reversedPolarity;
+
             if (reversedPolarity && rawValue > 0m)
             {
                 _targetAngle = zeroAngleDeg + 18f;
@@ -74,8 +82,23 @@ namespace Bai25.Lab
                 return;
             }
 
-            Quaternion targetRot = Quaternion.Euler(0f, 0f, _targetAngle);
-            needleTransform.localRotation = Quaternion.Slerp(needleTransform.localRotation, targetRot, Time.deltaTime * 12f);
+            // Chuyển động lò xo giảm chấn nhẹ (hơi lố rồi ổn định trong ~0,4–0,6 s).
+            // Chỉ làm mượt phần hiển thị; giá trị đọc/ghi vẫn lấy từ CircuitMath.
+            float dt = Mathf.Min(Time.deltaTime, 0.05f);
+            const float stiffness = 140f;
+            const float damping = 13.5f;
+
+            float displacement = _targetAngle - _currentAngle;
+            _angleVelocity += (displacement * stiffness - _angleVelocity * damping) * dt;
+            _currentAngle += _angleVelocity * dt;
+
+            float displayAngle = _currentAngle;
+            if (_isOverScale)
+            {
+                displayAngle = maxAngleDeg + Mathf.Sin(Time.unscaledTime * 48f) * 2.2f;
+            }
+
+            needleTransform.localRotation = Quaternion.Euler(0f, 0f, displayAngle);
         }
     }
 }

@@ -133,3 +133,32 @@ Giữ nguyên toàn bộ nền tảng có sẵn từ `c66cd97` (bảng mạch ng
   - Cảnh 7: hiện chi tiết từng mục điểm, **thời gian (`mm:ss`)**, **số lần dùng gợi ý**, và 2 nút **Chơi lại (giữ tham số)** / **Đổi tham số**.
 - **`Assets/Tests/Lesson25SimulationTests.cs`** (cập nhật):
   - Thay test cũ bằng `Stage2Validation_RejectsParamsExceedingAmmeterOrVoltmeterScale`, thêm `Stage1_DeferredAdvance_HintScoring_AndReplayModes` và `FaultDiagnosis_AcceptsCorrectChoice`.
+
+---
+
+## 8. Nâng cấp đồ họa – Giai đoạn 1 (Phòng học, nhánh `codex/graphics-upgrade`, commit `ec72e70`)
+
+Không thay đổi logic game, chỉ nâng cấp vật liệu, texture và chi tiết môi trường phòng học:
+- **`Assets/Editor/Stage1ClassroomUpgrader.cs`** (mới): Menu `Tools/Apply Stage 1 Classroom Graphics`, sinh 8 texture nén (`≤ 1024×1024`, ~551 KB) tại `Assets/Textures/Graphics/`: `Tex_Wood_Warm`, `Tex_Wall_Soft`, `Tex_Floor_Warm`, `Tex_Floor_Normal`, `Tex_Table_Normal`, `Tex_Poster_25_1`, `Tex_Poster_25_2`, `Tex_ClockFace`.
+- **Material & Phòng học**: Thêm 6 material (`Mat_AccentRed`, `Mat_CeilingTube`, `Mat_ClockFace`, `Mat_Poster_25_1`, `Mat_Poster_25_2`, `Mat_WindowSky`); cập nhật các material phòng hiện có; bổ sung `Room/Stage1_ClassroomDetails` vào `Assets/Scenes/LabLesson25.unity` (len chân tường, khung cửa, cửa sổ phát sáng trời, 3 đèn tuýp trần, 2 poster Hình 25.1 & 25.2 tiếng Việt, đồng hồ treo tường, hộp dụng cụ, ổ cắm).
+- **Post-processing nhẹ**: `Assets/Settings/LabVolumeProfile.asset` dùng `Tonemapping (Neutral)`, `ColorAdjustments`, `Vignette (0.14)` — không dùng Bloom/DoF/SSAO.
+- **`CREDITS.md`** (mới): Ghi nguồn giấy phép OFL-1.1 cho Noto Sans và asset procedural tự sinh bằng code.
+
+---
+
+## 9. Nâng cấp đồ họa – Giai đoạn 2 (Phản hồi thị giác ở bàn thí nghiệm)
+
+Không thay đổi logic mạch, quy tắc lắp, tính điểm hay máy trạng thái 8 cảnh; chỉ bổ sung lớp hiển thị và các thuộc tính/sự kiện chỉ đọc tối thiểu:
+- **`Assets/Scripts/Lab/MeterNeedle3D.cs`** (cập nhật): Thêm chuyển động lò xo giảm chấn (`stiffness = 140`, `damping = 13.5`) cho kim đồng hồ và rung nhẹ khi `QUÁ THANG`. Giá trị đọc/ghi vẫn dùng giá trị chính xác từ `CircuitMath`.
+- **`Assets/Scripts/Visuals/LabVisualEffects.cs`** (mới):
+  - Quầng sáng billboard trên bóng đèn tỉ lệ độ sáng chưa làm tròn (tắt hẳn khi `brightness ≤ 0.001`).
+  - Pad sáng xanh/đỏ tại các ô lắp khi đang cầm dụng cụ.
+  - Mũi tên 3D nhấp nhô chỉ ô cần lắp ở Chặng 1.
+  - Chớp đỏ nhẹ ~`0,3 s` trên dụng cụ khi bị từ chối thao tác.
+  - Hiệu ứng nhấn nảy nhẹ (punch scale) khi bật/tắt công tắc `K` hoặc xoay cực `[R]`.
+  - Dây nối dương màu đỏ / âm màu đen có độ võng nhẹ.
+  - Pulse phát sáng nhẹ khi trỏ tới dụng cụ ở Cảnh 1 (kiểm kê).
+- **Sự kiện/thuộc tính chỉ đọc tối thiểu**:
+  - `Assets/Scripts/Lab/LabBenchController.cs`: thêm `LampBulbTransform`, `BatterySlotTransform`, `FirstAmmeterSlotTransform`, `SecondAmmeterSlotTransform`, `AllSlotTransforms`, `DoesSlotAccept(kind, slot)` (tái sử dụng trong `TryPlaceEquipment`).
+  - `Assets/Scripts/Interaction/PlayerInteractor.cs`: thêm `HoveredObject`, `HeldDeviceChanged`, `ErrorFeedbackTriggered`, `DevicePunched`.
+  - `Assets/Scripts/UI/CrosshairHUD.cs`: tự gắn và khởi tạo `LabVisualEffects` trên `LabBenchController` khi chạy.

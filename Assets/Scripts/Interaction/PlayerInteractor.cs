@@ -36,6 +36,12 @@ namespace Bai25.Interaction
 
         public event System.Action BlackboardInteracted;
 
+        // Visual-only state and events for LabVisualEffects (Stage 2)
+        public InteractableObject HoveredObject => _hovered;
+        public event System.Action<InteractableObject> HeldDeviceChanged;
+        public event System.Action<InteractableObject> ErrorFeedbackTriggered;
+        public event System.Action<InteractableObject> DevicePunched;
+
         private void Start()
         {
             _player = GetComponent<FirstPersonController>();
@@ -136,11 +142,13 @@ namespace Bai25.Interaction
             {
                 if (labBench != null && labBench.IsSwitchClosed && labBench.IsInstalled(_hovered))
                 {
+                    ErrorFeedbackTriggered?.Invoke(_hovered);
                     ShowFeedback("Công tắc K đang đóng. Hãy mở K trước khi xoay cực.");
                 }
                 else
                 {
                     _hovered.TogglePolarity();
+                    DevicePunched?.Invoke(_hovered);
                     labBench?.RefreshCircuit();
                     ShowFeedback(_hovered.IsReversedPolarity ? "Đã xoay sang cực NGƯỢC (- / +)." : "Đã xoay về cực ĐÚNG (+ / -).");
                 }
@@ -190,10 +198,12 @@ namespace Bai25.Interaction
             {
                 case LabDeviceKind.Switch:
                     labBench?.ToggleSwitch();
+                    DevicePunched?.Invoke(target);
                     break;
                 case LabDeviceKind.Battery:
                     if (labBench != null && !labBench.TrySelectBattery(target, out string feedback))
                     {
+                        ErrorFeedbackTriggered?.Invoke(target);
                         ShowFeedback(feedback);
                     }
                     break;
@@ -207,6 +217,7 @@ namespace Bai25.Interaction
         {
             if (labBench != null && !labBench.TryTakeEquipment(target))
             {
+                ErrorFeedbackTriggered?.Invoke(target);
                 ShowFeedback("Mở công tắc K trước khi di chuyển dụng cụ.");
                 return;
             }
@@ -215,6 +226,7 @@ namespace Bai25.Interaction
             _heldObject = target;
             _hovered = null;
             target.SetHighlighted(false);
+            HeldDeviceChanged?.Invoke(_heldObject);
 
             _heldColliders = target.GetComponentsInChildren<Collider>();
             // The root may be at the foot of a meter or behind a jumper's plugs.
@@ -279,6 +291,7 @@ namespace Bai25.Interaction
             if (rPressed && (_heldObject.DeviceKind == LabDeviceKind.Ammeter || _heldObject.DeviceKind == LabDeviceKind.Voltmeter))
             {
                 _heldObject.TogglePolarity();
+                DevicePunched?.Invoke(_heldObject);
                 if (hud != null)
                 {
                     hud.SetPrompt(_heldObject.IsReversedPolarity
@@ -297,6 +310,7 @@ namespace Bai25.Interaction
         {
             InteractableObject obj = _heldObject;
             _heldObject = null;
+            HeldDeviceChanged?.Invoke(null);
 
             // Resolve the drop under the crosshair while the held colliders are disabled.
             Ray aim = new Ray(cameraTransform.position, cameraTransform.forward);
@@ -326,6 +340,7 @@ namespace Bai25.Interaction
                 if (feedback != null)
                 {
                     obj.ReturnHome();
+                    ErrorFeedbackTriggered?.Invoke(obj);
                     ShowFeedback(feedback);
                     return;
                 }

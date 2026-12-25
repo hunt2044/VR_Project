@@ -42,16 +42,18 @@ namespace Bai25.UI
             _plate.enabled = false;
             ApplyWorldContrast();
 
-            if (GetComponent<LessonHUDController>() == null)
+            var bench = FindFirstObjectByType<Bai25.Lab.LabBenchController>();
+            var interactor = FindFirstObjectByType<Bai25.Interaction.PlayerInteractor>();
+            var player = FindFirstObjectByType<Bai25.Player.FirstPersonController>();
+            if (GetComponent<LessonHUDController>() == null && bench != null)
             {
-                var bench = FindFirstObjectByType<Bai25.Lab.LabBenchController>();
-                var interactor = FindFirstObjectByType<Bai25.Interaction.PlayerInteractor>();
-                var player = FindFirstObjectByType<Bai25.Player.FirstPersonController>();
-                if (bench != null)
-                {
-                    var lessonHud = gameObject.AddComponent<LessonHUDController>();
-                    lessonHud.Initialize(bench, interactor, player);
-                }
+                var lessonHud = gameObject.AddComponent<LessonHUDController>();
+                lessonHud.Initialize(bench, interactor, player);
+            }
+            if (bench != null && bench.GetComponent<Bai25.Visuals.LabVisualEffects>() == null)
+            {
+                var vfx = bench.gameObject.AddComponent<Bai25.Visuals.LabVisualEffects>();
+                vfx.Initialize(bench, interactor);
             }
         }
 

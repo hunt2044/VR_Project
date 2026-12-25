@@ -53,6 +53,27 @@ namespace Bai25.Lab
         public bool IsSwitchClosed => _isSwitchClosed;
         public BatteryItem ActiveBattery => _activeBattery;
 
+        // Visual-only read-only accessors for LabVisualEffects (Stage 2)
+        public Transform LampBulbTransform => lampBulbRenderer != null ? lampBulbRenderer.transform : null;
+        public Transform BatterySlotTransform => batterySlotPoint;
+        public Transform FirstAmmeterSlotTransform => ammeterSlotPoint;
+        public Transform SecondAmmeterSlotTransform => secondAmmeterSlotPoint;
+        public IEnumerable<Transform> AllSlotTransforms => _slots;
+
+        public bool DoesSlotAccept(LabDeviceKind kind, Transform slot)
+        {
+            if (slot == null) return false;
+            return kind switch
+            {
+                LabDeviceKind.Battery => slot == batterySlotPoint,
+                LabDeviceKind.Lamp => slot == lampSlotPoint,
+                LabDeviceKind.Voltmeter => slot == voltmeterSlotPoint || slot == voltmeterSourceSlotPoint,
+                LabDeviceKind.Ammeter or LabDeviceKind.JumperWire =>
+                    slot == ammeterSlotPoint || slot == secondAmmeterSlotPoint,
+                _ => false
+            };
+        }
+
         public void Configure(
             Transform lever,
             Renderer bulbRenderer,
@@ -351,16 +372,7 @@ namespace Bai25.Lab
                 return false;
             }
 
-            bool acceptsDevice = device.DeviceKind switch
-            {
-                LabDeviceKind.Battery => slot == batterySlotPoint,
-                LabDeviceKind.Lamp => slot == lampSlotPoint,
-                LabDeviceKind.Voltmeter => slot == voltmeterSlotPoint || slot == voltmeterSourceSlotPoint,
-                LabDeviceKind.Ammeter or LabDeviceKind.JumperWire =>
-                    slot == ammeterSlotPoint || slot == secondAmmeterSlotPoint,
-                _ => false
-            };
-            if (!acceptsDevice)
+            if (!DoesSlotAccept(device.DeviceKind, slot))
             {
                 feedback = "Ô này chỉ dành cho loại dụng cụ phù hợp.";
                 return false;
