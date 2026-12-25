@@ -26,7 +26,31 @@ namespace Bai25.UI
         private TMP_FontAsset _font;
 
         // Right-side HUD panel
+        private const string PrefKeyHudCollapsed = "Bai25_HudCollapsed";
         private GameObject _sidePanel;
+        private Button _collapseToggleBtn;
+        private TMP_Text _collapseToggleLabel;
+        private bool _isPanelCollapsed;
+
+        // Progress bar & step badges
+        private GameObject _progressRow;
+        private Image _progressFill;
+        private TMP_Text _progressLabel;
+        private readonly Image[] _stepDots = new Image[3];
+        private readonly TMP_Text[] _stepLabels = new TMP_Text[3];
+
+        // Procedural UI sprites (Stage 3 chalkboard style, no missing font glyphs)
+        private Texture2D _boardTex;
+        private Sprite _boardSprite;
+        private Texture2D _cardTex;
+        private Sprite _cardSprite;
+        private Texture2D _btnTex;
+        private Sprite _btnSprite;
+        private Texture2D _stepDoneTex;
+        private Sprite _stepDoneSprite;
+        private Texture2D _stepPendingTex;
+        private Sprite _stepPendingSprite;
+
         private TMP_Text _stageTitleText;
         private TMP_Text _teacherPromptText;
         private TMP_Text _statusText;
@@ -63,13 +87,20 @@ namespace Bai25.UI
 
         private bool _quizAnsweredCurrent;
 
-        private static readonly Color PanelBg = new Color(0.05f, 0.09f, 0.14f, 0.90f);
-        private static readonly Color CardBg = new Color(0.09f, 0.14f, 0.21f, 0.96f);
-        private static readonly Color AccentGreen = new Color(0.14f, 0.56f, 0.34f, 1f);
-        private static readonly Color AccentBlue = new Color(0.18f, 0.40f, 0.66f, 1f);
-        private static readonly Color AccentAmber = new Color(0.68f, 0.48f, 0.14f, 1f);
-        private static readonly Color CellMissing = new Color(0.38f, 0.32f, 0.10f, 0.95f);
-        private static readonly Color CellDone = new Color(0.12f, 0.34f, 0.22f, 0.95f);
+        // Chalkboard palette (Stage 3)
+        private static readonly Color PanelBg = Color.white; // tinted inside _boardSprite (#17352A + wood frame)
+        private static readonly Color CardBg = Color.white;  // tinted inside _cardSprite (#1F4436 + light wood border)
+        private static readonly Color ChalkWhite = new Color(0.95f, 0.96f, 0.94f, 1f);
+        private static readonly Color ChalkGold = new Color(0.97f, 0.85f, 0.42f, 1f);
+        private static readonly Color ChalkGreen = new Color(0.43f, 0.92f, 0.61f, 1f);
+        private static readonly Color ChalkWarn = new Color(1.00f, 0.82f, 0.40f, 1f);
+        private static readonly Color ChalkError = new Color(1.00f, 0.48f, 0.44f, 1f);
+        private static readonly Color AccentGreen = new Color(0.18f, 0.56f, 0.36f, 1f);
+        private static readonly Color AccentBlue = new Color(0.20f, 0.44f, 0.62f, 1f);
+        private static readonly Color AccentAmber = new Color(0.72f, 0.50f, 0.16f, 1f);
+        private static readonly Color AccentWood = new Color(0.46f, 0.30f, 0.17f, 1f);
+        private static readonly Color CellMissing = new Color(0.36f, 0.30f, 0.14f, 0.95f);
+        private static readonly Color CellDone = new Color(0.14f, 0.42f, 0.27f, 0.95f);
 
         public void Initialize(LabBenchController bench, PlayerInteractor interactor, FirstPersonController player)
         {
@@ -78,8 +109,11 @@ namespace Bai25.UI
             _player = player;
             _sim = bench != null ? bench.Lesson : new Lesson25Simulation();
             _font = TMP_Settings.instance != null ? TMP_Settings.defaultFontAsset : null;
+            _isPanelCollapsed = PlayerPrefs.GetInt(PrefKeyHudCollapsed, 0) == 1;
 
+            CreateChalkboardSprites();
             BuildUI();
+            ApplyPanelCollapsedState();
 
             if (_bench != null)
             {
@@ -112,6 +146,18 @@ namespace Bai25.UI
                 _sim.EquipmentInspected -= UpdateStagePromptText;
                 _sim.CellRecorded -= OnCellRecorded;
             }
+
+            DestroySpriteAndTex(ref _boardSprite, ref _boardTex);
+            DestroySpriteAndTex(ref _cardSprite, ref _cardTex);
+            DestroySpriteAndTex(ref _btnSprite, ref _btnTex);
+            DestroySpriteAndTex(ref _stepDoneSprite, ref _stepDoneTex);
+            DestroySpriteAndTex(ref _stepPendingSprite, ref _stepPendingTex);
+        }
+
+        private static void DestroySpriteAndTex(ref Sprite sprite, ref Texture2D tex)
+        {
+            if (sprite != null) { Destroy(sprite); sprite = null; }
+            if (tex != null) { Destroy(tex); tex = null; }
         }
 
         private void Update()
@@ -119,17 +165,49 @@ namespace Bai25.UI
             if (_sim == null) return;
 
             bool nPressed = false;
+            bool hPressed = false;
 #if ENABLE_INPUT_SYSTEM
             if (Keyboard.current != null)
             {
                 nPressed = Keyboard.current.nKey.wasPressedThisFrame;
+                hPressed = Keyboard.current.hKey.wasPressedThisFrame;
             }
 #else
             nPressed = Input.GetKeyDown(KeyCode.N);
+            hPressed = Input.GetKeyDown(KeyCode.H);
 #endif
+            if (hPressed)
+            {
+                TogglePanelCollapsed();
+            }
             if (nPressed)
             {
                 _sim.SkipToNextStage(Time.unscaledTime);
+            }
+        }
+
+        private void TogglePanelCollapsed()
+        {
+            _isPanelCollapsed = !_isPanelCollapsed;
+            PlayerPrefs.SetInt(PrefKeyHudCollapsed, _isPanelCollapsed ? 1 : 0);
+            PlayerPrefs.Save();
+            ApplyPanelCollapsedState();
+        }
+
+        private void ApplyPanelCollapsedState()
+        {
+            if (_sidePanel != null) _sidePanel.SetActive(!_isPanelCollapsed);
+            if (_collapseToggleLabel != null)
+            {
+                _collapseToggleLabel.text = _isPanelCollapsed ? "Hiện bảng [H]" : "Thu gọn [H]";
+            }
+            if (_collapseToggleBtn != null)
+            {
+                RectTransform rt = _collapseToggleBtn.GetComponent<RectTransform>();
+                if (_isPanelCollapsed)
+                    SetRect(rt, new Vector2(0.87f, 0.94f), new Vector2(0.99f, 0.985f));
+                else
+                    SetRect(rt, new Vector2(0.64f, 0.94f), new Vector2(0.745f, 0.985f));
             }
         }
 
@@ -159,12 +237,14 @@ namespace Bai25.UI
                 if (eval.IsOverLampRating)
                 {
                     _statusText.text = "Cảnh báo: Pin > 6 V (vượt định mức đèn). " + eval.StatusMessage;
-                    _statusText.color = new Color(1f, 0.72f, 0.35f);
+                    _statusText.color = ChalkWarn;
                 }
                 else
                 {
                     _statusText.text = eval.StatusMessage;
-                    _statusText.color = eval.CanRecord ? new Color(0.55f, 0.96f, 0.68f) : new Color(0.95f, 0.85f, 0.55f);
+                    _statusText.color = eval.CanRecord ? ChalkGreen :
+                        eval.Reason == MeasurementEligibilityReason.ReversedPolarity ||
+                        eval.Reason == MeasurementEligibilityReason.OverScale ? ChalkError : ChalkWarn;
                 }
             }
 
@@ -191,6 +271,8 @@ namespace Bai25.UI
             {
                 bg.color = CellDone;
             }
+
+            RefreshProgressAndStepBadges();
 
             if (_sim.Params.SolutionMode == SolutionDisplayMode.AfterEachCell)
             {
@@ -296,6 +378,61 @@ namespace Bai25.UI
                     _stageTitleText.text = "Cảnh 7: Kết quả tiết thực hành";
                     _teacherPromptText.text = "Xem điểm số, nhận xét và bấm vào từng ô bảng để xem lại lời giải.";
                     break;
+            }
+
+            RefreshProgressAndStepBadges();
+        }
+
+        private void RefreshProgressAndStepBadges()
+        {
+            if (_sim == null) return;
+
+            bool showProgress = _sim.Stage == LessonStage.InspectEquipment ||
+                                _sim.Stage == LessonStage.Stage1Guided ||
+                                _sim.Stage == LessonStage.Stage2Independent;
+            if (_progressRow != null) _progressRow.SetActive(showProgress);
+            if (showProgress && _progressFill != null && _progressLabel != null)
+            {
+                if (_sim.Stage == LessonStage.InspectEquipment)
+                {
+                    int inspected = _sim.InspectedDevices.Count;
+                    _progressFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(inspected / 5f), 1f);
+                    _progressFill.color = inspected >= 5 ? AccentGreen : ChalkGold;
+                    _progressLabel.text = $"Kiểm kê: {inspected}/5 dụng cụ";
+                }
+                else
+                {
+                    int done = _sim.RecordedValues.Count;
+                    _progressFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(done / 10f), 1f);
+                    _progressFill.color = done >= 10 ? AccentGreen : new Color(0.26f, 0.72f, 0.48f, 1f);
+                    _progressLabel.text = $"Đã ghi {done}/10 ô";
+                }
+            }
+
+            bool[] doneFlags =
+            {
+                _sim.Stage > LessonStage.InspectEquipment || _sim.InspectedDevices.Count >= 5,
+                _sim.Stage > LessonStage.Stage2Independent || _sim.RecordedValues.Count >= 10,
+                _sim.Stage > LessonStage.Stage3FaultFinding
+            };
+            bool[] activeFlags =
+            {
+                _sim.Stage == LessonStage.InspectEquipment,
+                _sim.Stage == LessonStage.Stage1Guided || _sim.Stage == LessonStage.Stage2Independent,
+                _sim.Stage == LessonStage.Stage3FaultFinding
+            };
+
+            for (int i = 0; i < 3; i++)
+            {
+                if (_stepDots[i] != null)
+                {
+                    _stepDots[i].sprite = doneFlags[i] ? _stepDoneSprite : _stepPendingSprite;
+                    _stepDots[i].color = doneFlags[i] ? ChalkGreen : activeFlags[i] ? ChalkGold : new Color(0.75f, 0.80f, 0.76f, 0.7f);
+                }
+                if (_stepLabels[i] != null)
+                {
+                    _stepLabels[i].color = doneFlags[i] ? ChalkGreen : activeFlags[i] ? ChalkGold : new Color(0.82f, 0.86f, 0.82f, 0.8f);
+                }
             }
         }
 
@@ -703,6 +840,7 @@ namespace Bai25.UI
         {
             foreach (var kv in _cellTexts) kv.Value.text = "--";
             foreach (var kv in _cellBgs) kv.Value.color = CellMissing;
+            RefreshProgressAndStepBadges();
         }
 
         private void HideModal()
@@ -736,47 +874,82 @@ namespace Bai25.UI
 
         private void BuildUI()
         {
-            // Panel nhiệm vụ & bảng kết quả bên phải
-            _sidePanel = CreatePanel("LessonSidePanel", transform, PanelBg);
+            // Nút thu gọn/mở rộng bảng phấn bên phải (phím H)
+            _collapseToggleBtn = CreateButton("CollapseHudBtn", transform, "Thu gọn [H]", AccentWood, _font, 12);
+            _collapseToggleLabel = _collapseToggleBtn.GetComponentInChildren<TMP_Text>();
+            _collapseToggleBtn.onClick.AddListener(TogglePanelCollapsed);
+
+            // Panel bảng phấn bên phải (rộng 24%, không che bàn thí nghiệm)
+            _sidePanel = CreateSlicedPanel("LessonSidePanel", transform, _boardSprite, PanelBg);
             RectTransform sideRt = _sidePanel.GetComponent<RectTransform>();
-            SetRect(sideRt, new Vector2(0.69f, 0.04f), new Vector2(0.99f, 0.96f));
+            SetRect(sideRt, new Vector2(0.75f, 0.03f), new Vector2(0.99f, 0.97f));
 
-            _stageTitleText = CreateText("StageTitle", _sidePanel.transform, "BÀI 25", 17, new Color(1f, 0.86f, 0.35f), TextAlignmentOptions.Left);
-            SetRect(_stageTitleText.rectTransform, new Vector2(0.04f, 0.92f), new Vector2(0.96f, 0.98f));
+            // 3 bước tiến độ nhỏ (dùng sprite vẽ tay, tránh glyph ✓ bị thiếu)
+            string[] stepNames = { "Kiểm kê", "Đo 10 ô", "Tìm lỗi" };
+            for (int i = 0; i < 3; i++)
+            {
+                float xMin = 0.05f + i * 0.305f;
+                var dotGo = new GameObject($"StepDot_{i}");
+                dotGo.transform.SetParent(_sidePanel.transform, false);
+                var dotRt = dotGo.AddComponent<RectTransform>();
+                SetRect(dotRt, new Vector2(xMin, 0.935f), new Vector2(xMin + 0.06f, 0.968f));
+                _stepDots[i] = dotGo.AddComponent<Image>();
+                _stepDots[i].preserveAspect = true;
+                _stepDots[i].sprite = _stepPendingSprite;
+                _stepDots[i].raycastTarget = false;
 
-            _teacherPromptText = CreateText("TeacherPrompt", _sidePanel.transform, string.Empty, 14, Color.white, TextAlignmentOptions.TopLeft);
-            SetRect(_teacherPromptText.rectTransform, new Vector2(0.04f, 0.78f), new Vector2(0.96f, 0.91f));
+                _stepLabels[i] = CreateText($"StepLbl_{i}", _sidePanel.transform, stepNames[i], 11, ChalkWhite, TextAlignmentOptions.Left);
+                SetRect(_stepLabels[i].rectTransform, new Vector2(xMin + 0.065f, 0.932f), new Vector2(xMin + 0.30f, 0.972f));
+            }
 
-            _statusText = CreateText("StatusText", _sidePanel.transform, string.Empty, 13, new Color(0.95f, 0.85f, 0.55f), TextAlignmentOptions.TopLeft);
-            SetRect(_statusText.rectTransform, new Vector2(0.04f, 0.70f), new Vector2(0.96f, 0.77f));
+            _stageTitleText = CreateText("StageTitle", _sidePanel.transform, "BÀI 25", 16, ChalkGold, TextAlignmentOptions.Left);
+            _stageTitleText.fontStyle = FontStyles.Bold;
+            SetRect(_stageTitleText.rectTransform, new Vector2(0.05f, 0.875f), new Vector2(0.95f, 0.928f));
+
+            _teacherPromptText = CreateText("TeacherPrompt", _sidePanel.transform, string.Empty, 12.5f, ChalkWhite, TextAlignmentOptions.TopLeft);
+            SetRect(_teacherPromptText.rectTransform, new Vector2(0.05f, 0.745f), new Vector2(0.95f, 0.870f));
+
+            // Thanh tiến độ "Đã ghi x/10 ô" / "Kiểm kê x/5 dụng cụ"
+            _progressRow = CreateSlicedPanel("ProgressBarBg", _sidePanel.transform, _btnSprite, new Color(0.08f, 0.16f, 0.13f, 0.95f));
+            SetRect(_progressRow.GetComponent<RectTransform>(), new Vector2(0.05f, 0.700f), new Vector2(0.95f, 0.738f));
+            var fillGo = CreateSlicedPanel("ProgressFill", _progressRow.transform, _btnSprite, AccentGreen);
+            _progressFill = fillGo.GetComponent<Image>();
+            SetRect(_progressFill.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 1f));
+            _progressLabel = CreateText("ProgressLabel", _progressRow.transform, "Đã ghi 0/10 ô", 11.5f, ChalkWhite, TextAlignmentOptions.Center);
+            _progressLabel.fontStyle = FontStyles.Bold;
+            SetRect(_progressLabel.rectTransform, Vector2.zero, Vector2.one);
+            _progressLabel.raycastTarget = false;
+
+            _statusText = CreateText("StatusText", _sidePanel.transform, string.Empty, 12, ChalkWarn, TextAlignmentOptions.TopLeft);
+            SetRect(_statusText.rectTransform, new Vector2(0.05f, 0.630f), new Vector2(0.95f, 0.694f));
 
             // Nút hành động
-            _recordBtn = CreateButton("RecordMeasureBtn", _sidePanel.transform, "Ghi số đo", AccentGreen, _font, 15);
-            SetRect(_recordBtn.GetComponent<RectTransform>(), new Vector2(0.04f, 0.62f), new Vector2(0.42f, 0.68f));
+            _recordBtn = CreateButton("RecordMeasureBtn", _sidePanel.transform, "Ghi số đo", AccentGreen, _font, 13.5f);
+            SetRect(_recordBtn.GetComponent<RectTransform>(), new Vector2(0.05f, 0.562f), new Vector2(0.43f, 0.620f));
             _recordBtn.onClick.AddListener(OnRecordClicked);
             _recordBtn.interactable = false;
 
-            _continueStage2Btn = CreateButton("ContinueStage2Btn", _sidePanel.transform, "Tiếp tục → Chặng 2", AccentGreen, _font, 13);
-            SetRect(_continueStage2Btn.GetComponent<RectTransform>(), new Vector2(0.04f, 0.62f), new Vector2(0.42f, 0.68f));
+            _continueStage2Btn = CreateButton("ContinueStage2Btn", _sidePanel.transform, "Tiếp tục →", AccentGreen, _font, 12.5f);
+            SetRect(_continueStage2Btn.GetComponent<RectTransform>(), new Vector2(0.05f, 0.562f), new Vector2(0.43f, 0.620f));
             _continueStage2Btn.onClick.AddListener(() => _sim.ConfirmAdvanceToStage2());
             _continueStage2Btn.gameObject.SetActive(false);
 
-            _hintBtn = CreateButton("HintBtn", _sidePanel.transform, "Gợi ý", AccentAmber, _font, 14);
-            SetRect(_hintBtn.GetComponent<RectTransform>(), new Vector2(0.44f, 0.62f), new Vector2(0.69f, 0.68f));
+            _hintBtn = CreateButton("HintBtn", _sidePanel.transform, "Gợi ý", AccentAmber, _font, 12.5f);
+            SetRect(_hintBtn.GetComponent<RectTransform>(), new Vector2(0.45f, 0.562f), new Vector2(0.69f, 0.620f));
             _hintBtn.onClick.AddListener(OnHintClicked);
 
-            _paramsBtn = CreateButton("ParamsBtn", _sidePanel.transform, "Tham số", AccentBlue, _font, 14);
-            SetRect(_paramsBtn.GetComponent<RectTransform>(), new Vector2(0.71f, 0.62f), new Vector2(0.96f, 0.68f));
+            _paramsBtn = CreateButton("ParamsBtn", _sidePanel.transform, "Tham số", AccentBlue, _font, 12.5f);
+            SetRect(_paramsBtn.GetComponent<RectTransform>(), new Vector2(0.71f, 0.562f), new Vector2(0.95f, 0.620f));
             _paramsBtn.onClick.AddListener(ShowParametersModal);
 
             _faultButtonsRow = new GameObject("FaultButtonsRow");
             _faultButtonsRow.transform.SetParent(_sidePanel.transform, false);
             RectTransform fRt = _faultButtonsRow.AddComponent<RectTransform>();
-            SetRect(fRt, new Vector2(0.04f, 0.62f), new Vector2(0.96f, 0.68f));
-            _faultConfirmBtn = CreateButton("ConfirmFaultBtn", _faultButtonsRow.transform, "Xác nhận đã sửa", AccentGreen, _font, 14);
+            SetRect(fRt, new Vector2(0.05f, 0.562f), new Vector2(0.95f, 0.620f));
+            _faultConfirmBtn = CreateButton("ConfirmFaultBtn", _faultButtonsRow.transform, "Xác nhận sửa", AccentGreen, _font, 12.5f);
             SetRect(_faultConfirmBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.60f, 1f));
             _faultConfirmBtn.onClick.AddListener(OnFaultConfirmClicked);
-            _faultSkipBtn = CreateButton("SkipFaultBtn", _faultButtonsRow.transform, "Bỏ qua", AccentAmber, _font, 14);
+            _faultSkipBtn = CreateButton("SkipFaultBtn", _faultButtonsRow.transform, "Bỏ qua", AccentAmber, _font, 12.5f);
             SetRect(_faultSkipBtn.GetComponent<RectTransform>(), new Vector2(0.63f, 0f), new Vector2(1f, 1f));
             _faultSkipBtn.onClick.AddListener(OnFaultSkipClicked);
             _faultButtonsRow.SetActive(false);
@@ -784,99 +957,105 @@ namespace Bai25.UI
             _diagnosisRow = new GameObject("FaultDiagnosisRow");
             _diagnosisRow.transform.SetParent(_sidePanel.transform, false);
             RectTransform dRt = _diagnosisRow.AddComponent<RectTransform>();
-            SetRect(dRt, new Vector2(0.04f, 0.54f), new Vector2(0.96f, 0.615f));
-            _diagnosisFeedback = CreateText("DiagPrompt", _diagnosisRow.transform, "Theo em lỗi là gì?", 12, new Color(1f, 0.90f, 0.55f), TextAlignmentOptions.Left);
+            SetRect(dRt, new Vector2(0.05f, 0.490f), new Vector2(0.95f, 0.556f));
+            _diagnosisFeedback = CreateText("DiagPrompt", _diagnosisRow.transform, "Theo em lỗi là gì?", 11, ChalkWarn, TextAlignmentOptions.Left);
             SetRect(_diagnosisFeedback.rectTransform, new Vector2(0f, 0.56f), new Vector2(1f, 1f));
             for (int i = 0; i < 3; i++)
             {
                 float xMin = i * 0.34f;
-                _diagnosisBtns[i] = CreateButton($"Diag_{i}", _diagnosisRow.transform, $"Lỗi {i + 1}", AccentBlue, _font, 11);
+                _diagnosisBtns[i] = CreateButton($"Diag_{i}", _diagnosisRow.transform, $"Lỗi {i + 1}", AccentBlue, _font, 10.5f);
                 SetRect(_diagnosisBtns[i].GetComponent<RectTransform>(), new Vector2(xMin, 0f), new Vector2(xMin + 0.32f, 0.52f));
             }
             _diagnosisRow.SetActive(false);
 
-            _hintText = CreateText("HintText", _sidePanel.transform, string.Empty, 13, new Color(1f, 0.90f, 0.50f), TextAlignmentOptions.TopLeft);
-            SetRect(_hintText.rectTransform, new Vector2(0.04f, 0.54f), new Vector2(0.96f, 0.61f));
+            _hintText = CreateText("HintText", _sidePanel.transform, string.Empty, 11.5f, ChalkWarn, TextAlignmentOptions.TopLeft);
+            SetRect(_hintText.rectTransform, new Vector2(0.05f, 0.490f), new Vector2(0.95f, 0.556f));
 
             // Bảng 25.1
-            TMP_Text t1Title = CreateText("T1Title", _sidePanel.transform, "Bảng 25.1: Cường độ dòng điện I (A)", 14, Color.white, TextAlignmentOptions.Left);
-            SetRect(t1Title.rectTransform, new Vector2(0.04f, 0.49f), new Vector2(0.96f, 0.53f));
+            TMP_Text t1Title = CreateText("T1Title", _sidePanel.transform, "Bảng 25.1: Cường độ dòng điện I (A)", 12.5f, ChalkGold, TextAlignmentOptions.Left);
+            t1Title.fontStyle = FontStyles.Bold;
+            SetRect(t1Title.rectTransform, new Vector2(0.05f, 0.440f), new Vector2(0.95f, 0.482f));
             BuildTable251(_sidePanel.transform);
 
             // Bảng 25.2
-            TMP_Text t2Title = CreateText("T2Title", _sidePanel.transform, "Bảng 25.2: Hiệu điện thế U (V)", 14, Color.white, TextAlignmentOptions.Left);
-            SetRect(t2Title.rectTransform, new Vector2(0.04f, 0.25f), new Vector2(0.96f, 0.29f));
+            TMP_Text t2Title = CreateText("T2Title", _sidePanel.transform, "Bảng 25.2: Hiệu điện thế U (V)", 12.5f, ChalkGold, TextAlignmentOptions.Left);
+            t2Title.fontStyle = FontStyles.Bold;
+            SetRect(t2Title.rectTransform, new Vector2(0.05f, 0.235f), new Vector2(0.95f, 0.275f));
             BuildTable252(_sidePanel.transform);
 
-            // Khung Lời giải (góc dưới trái)
-            _solutionCard = CreatePanel("SolutionCard", transform, CardBg);
+            // Khung Lời giải (góc dưới trái, phong cách bảng phấn)
+            _solutionCard = CreateSlicedPanel("SolutionCard", transform, _cardSprite, CardBg);
             SetRect(_solutionCard.GetComponent<RectTransform>(), new Vector2(0.02f, 0.04f), new Vector2(0.46f, 0.24f));
-            _solutionTitle = CreateText("SolTitle", _solutionCard.transform, "Lời giải", 15, new Color(0.55f, 0.96f, 0.68f), TextAlignmentOptions.Left);
-            SetRect(_solutionTitle.rectTransform, new Vector2(0.04f, 0.72f), new Vector2(0.82f, 0.95f));
-            _solutionBody = CreateText("SolBody", _solutionCard.transform, string.Empty, 13, Color.white, TextAlignmentOptions.TopLeft);
-            SetRect(_solutionBody.rectTransform, new Vector2(0.04f, 0.06f), new Vector2(0.96f, 0.70f));
-            Button closeSol = CreateButton("CloseSol", _solutionCard.transform, "×", AccentBlue, _font, 15);
-            SetRect(closeSol.GetComponent<RectTransform>(), new Vector2(0.88f, 0.74f), new Vector2(0.97f, 0.94f));
+            _solutionTitle = CreateText("SolTitle", _solutionCard.transform, "Lời giải", 15, ChalkGreen, TextAlignmentOptions.Left);
+            _solutionTitle.fontStyle = FontStyles.Bold;
+            SetRect(_solutionTitle.rectTransform, new Vector2(0.04f, 0.72f), new Vector2(0.84f, 0.94f));
+            _solutionBody = CreateText("SolBody", _solutionCard.transform, string.Empty, 13, ChalkWhite, TextAlignmentOptions.TopLeft);
+            SetRect(_solutionBody.rectTransform, new Vector2(0.04f, 0.08f), new Vector2(0.96f, 0.70f));
+            Button closeSol = CreateButton("CloseSol", _solutionCard.transform, "×", AccentWood, _font, 15);
+            SetRect(closeSol.GetComponent<RectTransform>(), new Vector2(0.88f, 0.74f), new Vector2(0.97f, 0.93f));
             closeSol.onClick.AddListener(() => _solutionCard.SetActive(false));
             _solutionCard.SetActive(false);
 
-            // Modal overlay (Cảnh 0, 2, 6, 7)
-            _modalRoot = CreatePanel("LessonModal", transform, new Color(0.03f, 0.05f, 0.09f, 0.88f));
+            // Modal overlay (Cảnh 0, 2, 6, 7) — bảng phấn bo góc + viền gỗ
+            _modalRoot = CreatePanel("LessonModal", transform, new Color(0.04f, 0.07f, 0.06f, 0.80f));
             SetRect(_modalRoot.GetComponent<RectTransform>(), Vector2.zero, Vector2.one);
-            GameObject card = CreatePanel("ModalCard", _modalRoot.transform, CardBg);
-            SetRect(card.GetComponent<RectTransform>(), new Vector2(0.16f, 0.12f), new Vector2(0.84f, 0.88f));
+            GameObject card = CreateSlicedPanel("ModalCard", _modalRoot.transform, _boardSprite, CardBg);
+            SetRect(card.GetComponent<RectTransform>(), new Vector2(0.16f, 0.11f), new Vector2(0.84f, 0.89f));
 
-            _modalTitle = CreateText("ModalTitle", card.transform, string.Empty, 22, new Color(1f, 0.86f, 0.35f), TextAlignmentOptions.Center);
-            SetRect(_modalTitle.rectTransform, new Vector2(0.04f, 0.86f), new Vector2(0.96f, 0.96f));
-            _modalBody = CreateText("ModalBody", card.transform, string.Empty, 16, Color.white, TextAlignmentOptions.TopLeft);
-            SetRect(_modalBody.rectTransform, new Vector2(0.05f, 0.66f), new Vector2(0.95f, 0.85f));
+            _modalTitle = CreateText("ModalTitle", card.transform, string.Empty, 21, ChalkGold, TextAlignmentOptions.Center);
+            _modalTitle.fontStyle = FontStyles.Bold;
+            SetRect(_modalTitle.rectTransform, new Vector2(0.05f, 0.86f), new Vector2(0.95f, 0.95f));
+            _modalBody = CreateText("ModalBody", card.transform, string.Empty, 15.5f, ChalkWhite, TextAlignmentOptions.TopLeft);
+            SetRect(_modalBody.rectTransform, new Vector2(0.06f, 0.66f), new Vector2(0.94f, 0.84f));
 
             GameObject area = new GameObject("ModalContentArea");
             area.transform.SetParent(card.transform, false);
             RectTransform areaRt = area.AddComponent<RectTransform>();
-            SetRect(areaRt, new Vector2(0.03f, 0.04f), new Vector2(0.97f, 0.65f));
+            SetRect(areaRt, new Vector2(0.04f, 0.05f), new Vector2(0.96f, 0.64f));
             _modalContentArea = area.transform;
             _modalRoot.SetActive(false);
         }
 
         private void BuildTable251(Transform parent)
         {
+            Color rowLabelBg = new Color(0.11f, 0.25f, 0.20f, 0.95f);
             string[] cols = { "Vị trí", "1,5 V", "3,0 V", "6,0 V" };
             for (int c = 0; c < 4; c++)
             {
-                float xMin = 0.04f + c * 0.23f;
-                TMP_Text h = CreateCellBox(parent, cols[c], new Vector2(xMin, 0.43f), new Vector2(xMin + 0.22f, 0.48f), AccentBlue, out _);
+                float xMin = 0.05f + c * 0.228f;
+                TMP_Text h = CreateCellBox(parent, cols[c], new Vector2(xMin, 0.39f), new Vector2(xMin + 0.218f, 0.435f), AccentBlue, out _);
                 if (c > 0) _t1Headers[c - 1] = h;
             }
 
-            CreateCellBox(parent, "Vị trí (1)", new Vector2(0.04f, 0.37f), new Vector2(0.26f, 0.42f), CardBg, out _);
-            CreateReportCell(parent, ReportCellId.I_B0_Pos1, new Vector2(0.27f, 0.37f), new Vector2(0.49f, 0.42f));
-            CreateReportCell(parent, ReportCellId.I_B1_Pos1, new Vector2(0.50f, 0.37f), new Vector2(0.72f, 0.42f));
-            CreateReportCell(parent, ReportCellId.I_B2_Pos1, new Vector2(0.73f, 0.37f), new Vector2(0.95f, 0.42f));
+            CreateCellBox(parent, "Vị trí (1)", new Vector2(0.05f, 0.335f), new Vector2(0.268f, 0.382f), rowLabelBg, out _);
+            CreateReportCell(parent, ReportCellId.I_B0_Pos1, new Vector2(0.278f, 0.335f), new Vector2(0.496f, 0.382f));
+            CreateReportCell(parent, ReportCellId.I_B1_Pos1, new Vector2(0.506f, 0.335f), new Vector2(0.724f, 0.382f));
+            CreateReportCell(parent, ReportCellId.I_B2_Pos1, new Vector2(0.734f, 0.335f), new Vector2(0.952f, 0.382f));
 
-            CreateCellBox(parent, "Vị trí (2)", new Vector2(0.04f, 0.31f), new Vector2(0.26f, 0.36f), CardBg, out _);
-            CreateReportCell(parent, ReportCellId.I_B0_Pos2, new Vector2(0.27f, 0.31f), new Vector2(0.49f, 0.36f));
-            CreateReportCell(parent, ReportCellId.I_B1_Pos2, new Vector2(0.50f, 0.31f), new Vector2(0.72f, 0.36f));
-            CreateReportCell(parent, ReportCellId.I_B2_Pos2, new Vector2(0.73f, 0.31f), new Vector2(0.95f, 0.36f));
+            CreateCellBox(parent, "Vị trí (2)", new Vector2(0.05f, 0.280f), new Vector2(0.268f, 0.327f), rowLabelBg, out _);
+            CreateReportCell(parent, ReportCellId.I_B0_Pos2, new Vector2(0.278f, 0.280f), new Vector2(0.496f, 0.327f));
+            CreateReportCell(parent, ReportCellId.I_B1_Pos2, new Vector2(0.506f, 0.280f), new Vector2(0.724f, 0.327f));
+            CreateReportCell(parent, ReportCellId.I_B2_Pos2, new Vector2(0.734f, 0.280f), new Vector2(0.952f, 0.327f));
         }
 
         private void BuildTable252(Transform parent)
         {
+            Color rowLabelBg = new Color(0.11f, 0.25f, 0.20f, 0.95f);
             string[] cols = { "Điểm đo", "1,5 V", "3,0 V" };
             for (int c = 0; c < 3; c++)
             {
-                float xMin = 0.04f + c * 0.305f;
-                TMP_Text h = CreateCellBox(parent, cols[c], new Vector2(xMin, 0.19f), new Vector2(xMin + 0.295f, 0.24f), AccentBlue, out _);
+                float xMin = 0.05f + c * 0.302f;
+                TMP_Text h = CreateCellBox(parent, cols[c], new Vector2(xMin, 0.182f), new Vector2(xMin + 0.292f, 0.228f), AccentBlue, out _);
                 if (c > 0) _t2Headers[c - 1] = h;
             }
 
-            CreateCellBox(parent, "U nguồn", new Vector2(0.04f, 0.12f), new Vector2(0.335f, 0.18f), CardBg, out _);
-            CreateReportCell(parent, ReportCellId.U_A_Source, new Vector2(0.345f, 0.12f), new Vector2(0.64f, 0.18f));
-            CreateReportCell(parent, ReportCellId.U_B_Source, new Vector2(0.65f, 0.12f), new Vector2(0.945f, 0.18f));
+            CreateCellBox(parent, "U nguồn", new Vector2(0.05f, 0.118f), new Vector2(0.342f, 0.172f), rowLabelBg, out _);
+            CreateReportCell(parent, ReportCellId.U_A_Source, new Vector2(0.352f, 0.118f), new Vector2(0.644f, 0.172f));
+            CreateReportCell(parent, ReportCellId.U_B_Source, new Vector2(0.654f, 0.118f), new Vector2(0.946f, 0.172f));
 
-            CreateCellBox(parent, "U đèn", new Vector2(0.04f, 0.05f), new Vector2(0.335f, 0.11f), CardBg, out _);
-            CreateReportCell(parent, ReportCellId.U_A_Lamp, new Vector2(0.345f, 0.05f), new Vector2(0.64f, 0.11f));
-            CreateReportCell(parent, ReportCellId.U_B_Lamp, new Vector2(0.65f, 0.05f), new Vector2(0.945f, 0.11f));
+            CreateCellBox(parent, "U đèn", new Vector2(0.05f, 0.054f), new Vector2(0.342f, 0.108f), rowLabelBg, out _);
+            CreateReportCell(parent, ReportCellId.U_A_Lamp, new Vector2(0.352f, 0.054f), new Vector2(0.644f, 0.108f));
+            CreateReportCell(parent, ReportCellId.U_B_Lamp, new Vector2(0.654f, 0.054f), new Vector2(0.946f, 0.108f));
         }
 
         private void CreateReportCell(Transform parent, ReportCellId cellId, Vector2 min, Vector2 max)
@@ -897,9 +1076,9 @@ namespace Bai25.UI
 
         private TMP_Text CreateCellBox(Transform parent, string label, Vector2 min, Vector2 max, Color bg, out GameObject box)
         {
-            box = CreatePanel("Cell", parent, bg);
+            box = CreateSlicedPanel("Cell", parent, _btnSprite, bg);
             SetRect(box.GetComponent<RectTransform>(), min, max);
-            TMP_Text txt = CreateText("Text", box.transform, label, 13, Color.white, TextAlignmentOptions.Center);
+            TMP_Text txt = CreateText("Text", box.transform, label, 11.5f, ChalkWhite, TextAlignmentOptions.Center);
             SetRect(txt.rectTransform, Vector2.zero, Vector2.one);
             txt.raycastTarget = false;
             return txt;
@@ -921,6 +1100,136 @@ namespace Bai25.UI
             return go;
         }
 
+        private static GameObject CreateSlicedPanel(string name, Transform parent, Sprite sprite, Color color)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<RectTransform>();
+            var img = go.AddComponent<Image>();
+            img.color = color;
+            if (sprite != null)
+            {
+                img.sprite = sprite;
+                img.type = Image.Type.Sliced;
+            }
+            return go;
+        }
+
+        private void CreateChalkboardSprites()
+        {
+            Color boardFill = new Color(0.09f, 0.21f, 0.17f, 0.94f);
+            Color woodBorder = new Color(0.49f, 0.31f, 0.18f, 1f);
+            Color cardFill = new Color(0.11f, 0.25f, 0.20f, 0.96f);
+            Color lightWood = new Color(0.58f, 0.38f, 0.22f, 1f);
+
+            _boardSprite = BuildRoundedSprite(64, 14f, 6f, boardFill, woodBorder, out _boardTex);
+            _cardSprite = BuildRoundedSprite(64, 12f, 4f, cardFill, lightWood, out _cardTex);
+            _btnSprite = BuildRoundedSprite(32, 7f, 0f, Color.white, Color.white, out _btnTex);
+            _stepDoneSprite = BuildCheckBadgeSprite(24, out _stepDoneTex);
+            _stepPendingSprite = BuildRingBadgeSprite(24, out _stepPendingTex);
+        }
+
+        private static Sprite BuildRoundedSprite(int size, float radius, float border, Color fill, Color borderColor, out Texture2D tex)
+        {
+            tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            float maxCoord = size - 1f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = Mathf.Max(radius - x, 0f, x - (maxCoord - radius));
+                    float dy = Mathf.Max(radius - y, 0f, y - (maxCoord - radius));
+                    float distCorner = Mathf.Sqrt(dx * dx + dy * dy);
+                    float outerAlpha = Mathf.Clamp01(radius + 0.5f - distCorner);
+
+                    if (outerAlpha <= 0f)
+                    {
+                        tex.SetPixel(x, y, Color.clear);
+                        continue;
+                    }
+
+                    Color c = fill;
+                    if (border > 0f)
+                    {
+                        float innerRadius = Mathf.Max(1f, radius - border);
+                        float ix = Mathf.Max(border + innerRadius - x, 0f, x - (maxCoord - border - innerRadius));
+                        float iy = Mathf.Max(border + innerRadius - y, 0f, y - (maxCoord - border - innerRadius));
+                        float distInner = Mathf.Sqrt(ix * ix + iy * iy);
+                        float innerEdge = Mathf.Clamp01(innerRadius + 0.5f - distInner);
+                        c = Color.Lerp(borderColor, fill, innerEdge);
+                    }
+                    c.a *= outerAlpha;
+                    tex.SetPixel(x, y, c);
+                }
+            }
+            tex.Apply();
+            int pad = Mathf.CeilToInt(radius + border + 1f);
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0,
+                SpriteMeshType.FullRect, new Vector4(pad, pad, pad, pad));
+        }
+
+        private static Sprite BuildCheckBadgeSprite(int size, out Texture2D tex)
+        {
+            tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
+            float half = (size - 1) * 0.5f;
+            float r = half - 1f;
+            Vector2 p1 = new Vector2(size * 0.27f, size * 0.48f);
+            Vector2 p2 = new Vector2(size * 0.44f, size * 0.30f);
+            Vector2 p3 = new Vector2(size * 0.74f, size * 0.68f);
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    Vector2 p = new Vector2(x, y);
+                    float dCircle = Vector2.Distance(p, new Vector2(half, half));
+                    float a = Mathf.Clamp01(r + 0.5f - dCircle);
+                    if (a <= 0f) { tex.SetPixel(x, y, Color.clear); continue; }
+
+                    float dSeg = Mathf.Min(DistToSegment(p, p1, p2), DistToSegment(p, p2, p3));
+                    float mark = Mathf.Clamp01(2.0f - dSeg);
+                    Color c = Color.Lerp(Color.white, new Color(0.08f, 0.20f, 0.14f, 1f), mark);
+                    c.a = a;
+                    tex.SetPixel(x, y, c);
+                }
+            }
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+        }
+
+        private static Sprite BuildRingBadgeSprite(int size, out Texture2D tex)
+        {
+            tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
+            float half = (size - 1) * 0.5f;
+            float rOuter = half - 1f;
+            float rInner = half - 3.6f;
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float d = Mathf.Sqrt((x - half) * (x - half) + (y - half) * (y - half));
+                    float aOuter = Mathf.Clamp01(rOuter + 0.5f - d);
+                    float aInner = Mathf.Clamp01(d - rInner + 0.5f);
+                    float a = aOuter * aInner;
+                    tex.SetPixel(x, y, a <= 0f ? Color.clear : new Color(1f, 1f, 1f, a));
+                }
+            }
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+        }
+
+        private static float DistToSegment(Vector2 p, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / Mathf.Max(0.0001f, ab.sqrMagnitude));
+            return Vector2.Distance(p, a + t * ab);
+        }
+
         private TMP_Text CreateText(string name, Transform parent, string text, float size, Color color, TextAlignmentOptions align)
         {
             var go = new GameObject(name);
@@ -935,10 +1244,15 @@ namespace Bai25.UI
             return tmp;
         }
 
-        private static Button CreateButton(string name, Transform parent, string label, Color bg, TMP_FontAsset font, float size)
+        private Button CreateButton(string name, Transform parent, string label, Color bg, TMP_FontAsset font, float size)
         {
-            GameObject go = CreatePanel(name, parent, bg);
+            GameObject go = CreateSlicedPanel(name, parent, _btnSprite, bg);
             Button btn = go.AddComponent<Button>();
+            var colors = btn.colors;
+            colors.highlightedColor = new Color(1.12f, 1.12f, 1.12f, 1f);
+            colors.pressedColor = new Color(0.82f, 0.82f, 0.82f, 1f);
+            colors.disabledColor = new Color(0.55f, 0.55f, 0.55f, 0.65f);
+            btn.colors = colors;
             var tGo = new GameObject("Label");
             tGo.transform.SetParent(go.transform, false);
             tGo.AddComponent<RectTransform>();
@@ -946,7 +1260,7 @@ namespace Bai25.UI
             tmp.text = label;
             tmp.fontSize = size;
             tmp.fontStyle = FontStyles.Bold;
-            tmp.color = Color.white;
+            tmp.color = ChalkWhite;
             tmp.alignment = TextAlignmentOptions.Center;
             if (font != null) tmp.font = font;
             SetRect(tmp.rectTransform, Vector2.zero, Vector2.one);

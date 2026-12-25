@@ -162,3 +162,15 @@ Không thay đổi logic mạch, quy tắc lắp, tính điểm hay máy trạng
   - `Assets/Scripts/Lab/LabBenchController.cs`: thêm `LampBulbTransform`, `BatterySlotTransform`, `FirstAmmeterSlotTransform`, `SecondAmmeterSlotTransform`, `AllSlotTransforms`, `DoesSlotAccept(kind, slot)` (tái sử dụng trong `TryPlaceEquipment`).
   - `Assets/Scripts/Interaction/PlayerInteractor.cs`: thêm `HoveredObject`, `HeldDeviceChanged`, `ErrorFeedbackTriggered`, `DevicePunched`.
   - `Assets/Scripts/UI/CrosshairHUD.cs`: tự gắn và khởi tạo `LabVisualEffects` trên `LabBenchController` khi chạy.
+
+---
+
+## 10. Nâng cấp đồ họa – Giai đoạn 3 (Giao diện HUD bảng phấn)
+
+Không thay đổi logic bài học, tính điểm hay máy trạng thái 8 cảnh; chỉ nâng cấp giao diện trong `Assets/Scripts/UI/LessonHUDController.cs`:
+- **Phong cách bảng phấn**: tự sinh bằng code sprite bo góc 9-slice nền xanh đậm + viền gỗ (`_boardSprite`, `_cardSprite`, `_btnSprite`), chữ trắng phấn/vàng phấn, màu ngữ nghĩa rõ ràng (đỏ = lỗi, xanh lá = đúng, vàng = cảnh báo).
+- **Panel phải gọn hơn**: thu còn **24% chiều rộng** (`x = 0.75..0.99`), thêm nút & phím **`H`** để thu gọn/mở rộng và nhớ trạng thái bằng `PlayerPrefs` (`Bai25_HudCollapsed`).
+- **Biểu tượng bước & thanh tiến độ**:
+  - 3 bước (`Kiểm kê`, `Đo 10 ô`, `Tìm lỗi`) dùng badge/vòng tròn sinh bằng code (không dùng glyph `✓` bị thiếu trong font TMP).
+  - Thanh tiến độ hiển thị `"Kiểm kê: x/5 dụng cụ"` ở Cảnh 1 và `"Đã ghi x/10 ô"` ở Chặng 1–2.
+- **Popup & Khung lời giải**: đồng bộ phong cách bảng phấn bo góc + viền gỗ cho Cảnh 0, 2, 6, 7 và `SolutionCard`.
