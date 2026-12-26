@@ -200,3 +200,14 @@ Tách hai file lớn nhất trong runtime thành các module ngắn, rõ trách 
 - **`Assets/Scripts/UI/LessonHUDController.cs`**: thêm ô nhập **Số đọc** ở Chặng 1–2 (hỗ trợ cả dấu `,` và `.`), hiện phản hồi đúng/sai ngay dưới thanh tiến độ; hiển thị gợi ý vào `_statusText` khi ô nhập đang mở.
 - **`Assets/Scripts/UI/LessonModals.cs` + `Assets/Resources/Posters/`**: chép 2 ảnh sơ đồ `Tex_Poster_25_1.png` và `Tex_Poster_25_2.png` (~18,7 KB) vào `Resources/Posters/` để nạp được cả trên WebGL, hiển thị trực tiếp trong popup Kết quả (Cảnh 7).
 - **`Assets/Tests/Lesson25SimulationTests.cs`**: thêm test `CommitWithStudentReading_ValidatesToleranceAndRecords`.
+
+---
+
+## 13. Cài Web Build Support & Build WebGL mới (`6000.6.7f1`)
+
+- Cài module **Web Build Support (`webgl`)** cho Unity `6000.6.7f1` qua Unity Hub CLI (`All Tasks Completed Successfully`).
+- Chạy `Bai25.Editor.WebBuildConfigurator.BuildWebGl` xuất bản mới ra `Builds/WebGL`:
+  - Kết quả: **`Succeeded`**, **`0` lỗi**.
+  - Cấu hình: WebGL2, `Compression Disabled`, `Code Optimization: Disk Size`.
+  - Tổng dung lượng: **`35,10 MB`** (`WebGL.wasm` `21,16 MB`, `WebGL.data` `13,63 MB`, `WebGL.framework.js` `0,27 MB`, `WebGL.loader.js` `0,02 MB`, `index.html` `0,01 MB`).
+- Cập nhật trạng thái `[x]` tương ứng trong `ISSUES.md`.

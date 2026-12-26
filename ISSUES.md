@@ -8,10 +8,9 @@ Tài liệu này tổng hợp các điểm còn hạn chế, rủi ro và công 
 
 ## 1. Ưu tiên cao – Chưa kiểm chứng thực tế & Build WebGL
 
-- [ ] **Thiếu module Web Build Support trên Unity `6000.6.7f1`**
-  - Đường dẫn `PlaybackEngines/WebGLSupport` chưa tồn tại.
-  - Thư mục `Builds/WebGL` hiện có là bản build cũ, chưa bao gồm font Noto Sans mới, bản vá kẹt game Cảnh 2 và 3 giai đoạn nâng cấp đồ họa.
-  - **Cần làm**: cài `Web Build Support` cho `6000.6.7f1` qua Unity Hub → chạy `Tools → Build WebGL (Builds/WebGL)`.
+- [x] **Đã cài Web Build Support và build WebGL mới trên Unity `6000.6.7f1`**
+  - Đã xuất bản build mới ra `Builds/WebGL` (`Succeeded`, `0` lỗi, tổng **`35,10 MB`**: `WebGL.wasm` `21,16 MB`, `WebGL.data` `13,63 MB`, `WebGL.framework.js` `0,27 MB`; `Compression Disabled`, `Disk Size`, `WebGL2`).
+  - Vẫn cần mở thử trên trình duyệt Chrome để kiểm tra thực tế và đo FPS (`F3` / `F4`).
 - [ ] **Chưa kiểm tra trực quan trong Play Mode sau 3 giai đoạn đồ họa**
   - Các giai đoạn 1–3 mới được kiểm tra bằng `-batchmode -nographics` (`ExitCode: 0`, `16/16` EditMode tests Passed), chưa có ảnh chụp thật.
   - **Các điểm cần rà mắt**:
