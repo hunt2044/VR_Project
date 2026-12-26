@@ -34,6 +34,19 @@ namespace Bai25.Editor
         [MenuItem("Tools/Build Lab Scene")]
         public static void BuildLabScene()
         {
+            if (!Application.isBatchMode)
+            {
+                bool confirmed = EditorUtility.DisplayDialog(
+                    "Dựng lại LabLesson25.unity?",
+                    "Thao tác này sẽ GHI ĐÈ toàn bộ LabLesson25.unity hiện tại (gồm bảng mạch nghiêng 16° và chi tiết phòng học Giai đoạn 1).\n\nBạn có chắc chắn muốn tiếp tục?",
+                    "Ghi đè và dựng lại",
+                    "Hủy");
+                if (!confirmed)
+                {
+                    return;
+                }
+            }
+
             EnsureFolders();
             WebBuildConfigurator.ConfigureUrpAssetsAndQualityLevels();
 

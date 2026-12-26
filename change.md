@@ -190,3 +190,13 @@ Tách hai file lớn nhất trong runtime thành các module ngắn, rõ trách 
   - `Assets/Scripts/UI/LessonModals.cs` (`268` dòng): popup Cảnh 0, 2, 6, 7 và popup nhiệm vụ nhanh.
   - `Assets/Scripts/UI/LessonHUDController.cs` (`496` dòng): điều phối panel phải, phím `H`/`N`, thanh tiến độ, chẩn đoán lỗi và gắn sự kiện.
 - **Kiểm tra**: Unity `6000.6.7f1` biên dịch sạch (`ExitCode: 0`), `Bai25.Tests` đạt **16/16 Passed**.
+
+---
+
+## 12. Hoàn thiện các mục làm được trong phần 5 (`ISSUES.md`)
+
+- **`Assets/Editor/SceneBuilder.cs`**: thêm hộp thoại xác nhận `EditorUtility.DisplayDialog` trước khi ghi đè `LabLesson25.unity` (bỏ qua khi chạy batchmode).
+- **`Assets/Scripts/Lab/Lesson25Simulation.cs`**: thêm `CommitWithStudentReading(...)` kiểm tra sai số số đọc học sinh nhập (`±0,02 A` cho dòng điện, `±0,1 V` cho hiệu điện thế) trước khi ghi bảng; giữ nguyên `CommitCurrentMeasurement(...)` cũ.
+- **`Assets/Scripts/UI/LessonHUDController.cs`**: thêm ô nhập **Số đọc** ở Chặng 1–2 (hỗ trợ cả dấu `,` và `.`), hiện phản hồi đúng/sai ngay dưới thanh tiến độ; hiển thị gợi ý vào `_statusText` khi ô nhập đang mở.
+- **`Assets/Scripts/UI/LessonModals.cs` + `Assets/Resources/Posters/`**: chép 2 ảnh sơ đồ `Tex_Poster_25_1.png` và `Tex_Poster_25_2.png` (~18,7 KB) vào `Resources/Posters/` để nạp được cả trên WebGL, hiển thị trực tiếp trong popup Kết quả (Cảnh 7).
+- **`Assets/Tests/Lesson25SimulationTests.cs`**: thêm test `CommitWithStudentReading_ValidatesToleranceAndRecords`.

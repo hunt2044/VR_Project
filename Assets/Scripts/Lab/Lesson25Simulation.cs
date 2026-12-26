@@ -244,6 +244,40 @@ namespace Bai25.Lab
             return true;
         }
 
+        public bool CommitWithStudentReading(
+            decimal studentReading,
+            out bool isWithinTolerance,
+            out string feedback,
+            out SolutionEntry? solution,
+            float currentTimeSeconds = 0f,
+            bool autoAdvance = true)
+        {
+            solution = null;
+            isWithinTolerance = false;
+            LiveCircuitEvaluation eval = LatestEvaluation;
+            if (!eval.CanRecord || eval.TargetCell == ReportCellId.None)
+            {
+                feedback = eval.StatusMessage;
+                return false;
+            }
+
+            bool isCurrent = eval.TargetCell <= ReportCellId.I_B2_Pos2;
+            decimal tolerance = isCurrent ? 0.02m : 0.1m;
+            decimal diff = Math.Abs(studentReading - eval.RecordValue);
+            if (diff > tolerance)
+            {
+                string unit = isCurrent ? "A" : "V";
+                feedback = $"Số em nhập lệch quá ±{LessonFormat.Volts(tolerance)} {unit}. Quan sát lại kim đồng hồ nhé!";
+                return false;
+            }
+
+            isWithinTolerance = true;
+            feedback = isCurrent
+                ? $"Đọc đúng! Đã ghi {LessonFormat.Amps(eval.RecordValue)} A."
+                : $"Đọc đúng! Đã ghi {LessonFormat.Volts(eval.RecordValue)} V.";
+            return CommitCurrentMeasurement(out solution, currentTimeSeconds, autoAdvance);
+        }
+
         public void ConfirmAdvanceToStage2()
         {
             if (Stage != LessonStage.Stage1Guided || !IsStage1PendingAdvance) return;

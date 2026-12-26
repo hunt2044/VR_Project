@@ -207,5 +207,23 @@ namespace Bai25.Tests
             Assert.AreEqual(100, score.TotalScore);
             Assert.AreEqual(3, score.Stars);
         }
+
+        [Test]
+        public void CommitWithStudentReading_ValidatesToleranceAndRecords()
+        {
+            var sim = new Lesson25Simulation();
+            Assert.IsTrue(sim.StartExperiment(0f, out _));
+            sim.EvaluateBoard(MakeBoard(0, 1.5m, ammeterPos1: true));
+
+            Assert.IsFalse(sim.CommitWithStudentReading(0.20m, out bool wrongOk, out string wrongMsg, out _));
+            Assert.IsFalse(wrongOk);
+            StringAssert.Contains("lệch", wrongMsg);
+            Assert.AreEqual(0, sim.RecordedValues.Count);
+
+            Assert.IsTrue(sim.CommitWithStudentReading(0.14m, out bool nearOk, out string okMsg, out _));
+            Assert.IsTrue(nearOk);
+            StringAssert.Contains("0,13 A", okMsg);
+            Assert.AreEqual(0.13m, sim.RecordedValues[ReportCellId.I_B0_Pos1]);
+        }
     }
 }

@@ -36,6 +36,8 @@ namespace Bai25.UI
         private TMP_Text _teacherPromptText;
         private TMP_Text _statusText;
         private TMP_Text _hintText;
+        private GameObject _readingInputRow;
+        private TMP_InputField _readingInput;
         private Button _recordBtn;
         private Button _continueStage2Btn;
         private Button _paramsBtn;
@@ -186,12 +188,13 @@ namespace Bai25.UI
             if (_hintText != null) _hintText.text = string.Empty;
 
             bool isFault = _sim.Stage == LessonStage.Stage3FaultFinding;
+            bool isMeasure = (_sim.Stage == LessonStage.Stage1Guided && !_sim.IsStage1PendingAdvance) ||
+                             _sim.Stage == LessonStage.Stage2Independent;
             _faultButtonsRow?.SetActive(isFault);
             _diagnosisRow?.SetActive(isFault);
+            _readingInputRow?.SetActive(isMeasure);
             _continueStage2Btn?.gameObject.SetActive(_sim.IsStage1PendingAdvance);
-            _recordBtn?.gameObject.SetActive(
-                (_sim.Stage == LessonStage.Stage1Guided && !_sim.IsStage1PendingAdvance) ||
-                _sim.Stage == LessonStage.Stage2Independent);
+            _recordBtn?.gameObject.SetActive(isMeasure);
             if (_paramsBtn != null) _paramsBtn.interactable = !_sim.AreParamsLocked;
 
             if (isFault && _bench != null)
@@ -312,7 +315,41 @@ namespace Bai25.UI
 
         private void OnRecordClicked()
         {
-            if (!_sim.CommitCurrentMeasurement(out _, Time.unscaledTime, autoAdvance: false)) return;
+            if (_readingInput != null && _readingInputRow != null && _readingInputRow.activeSelf)
+            {
+                string raw = (_readingInput.text ?? string.Empty).Trim().Replace(',', '.');
+                if (raw.Length == 0 || !decimal.TryParse(raw, System.Globalization.NumberStyles.Number,
+                        System.Globalization.CultureInfo.InvariantCulture, out decimal entered))
+                {
+                    if (_statusText != null)
+                    {
+                        _statusText.text = "Hãy đọc kim đồng hồ rồi nhập số vào ô (vd: 0,13 hoặc 1,5).";
+                        _statusText.color = ChalkboardStyle.ChalkWarn;
+                    }
+                    return;
+                }
+
+                if (!_sim.CommitWithStudentReading(entered, out _, out string fb, out _, Time.unscaledTime, autoAdvance: false))
+                {
+                    if (_statusText != null)
+                    {
+                        _statusText.text = fb;
+                        _statusText.color = ChalkboardStyle.ChalkError;
+                    }
+                    return;
+                }
+
+                _readingInput.text = string.Empty;
+                if (_statusText != null)
+                {
+                    _statusText.text = fb;
+                    _statusText.color = ChalkboardStyle.ChalkGreen;
+                }
+            }
+            else if (!_sim.CommitCurrentMeasurement(out _, Time.unscaledTime, autoAdvance: false))
+            {
+                return;
+            }
 
             if (_sim.IsStage1PendingAdvance)
             {
@@ -324,6 +361,7 @@ namespace Bai25.UI
                     $"I tại A(1) = I tại A(2) = {LessonFormat.Volts(u0)} / {LessonFormat.Ohms(_sim.Params.LampResistanceOhms)} ≈ {LessonFormat.Amps(i0)} A.",
                     "Trong mạch nối tiếp, cường độ dòng điện như nhau tại mọi điểm. Bấm \"Tiếp tục →\" khi đọc xong."));
                 _recordBtn?.gameObject.SetActive(false);
+                _readingInputRow?.SetActive(false);
                 _continueStage2Btn?.gameObject.SetActive(true);
             }
 
@@ -348,11 +386,17 @@ namespace Bai25.UI
                 return;
             }
 
-            _hintText.text = _currentHintLevel == 1
+            string msg = _currentHintLevel == 1
                 ? $"Gợi ý 1{cost}: Mở K [E] trước khi đổi pin hoặc di chuyển dụng cụ. Chốt (+) luôn hướng về cực (+) pin."
                 : _currentHintLevel == 2
                     ? $"Gợi ý 2{cost}: Kiểm tra dây nối đã bắc qua ô A còn lại chưa, và Vôn kế đã đặt đúng V•NGUỒN hay V•ĐÈN chưa."
-                    : $"Gợi ý 3{cost}: Đóng K [E], đợi số đo hiện rõ trên đồng hồ rồi bấm [Tab] → \"Ghi số đo\".";
+                    : $"Gợi ý 3{cost}: Đóng K [E], đợi số đo hiện rõ trên đồng hồ rồi nhập số đọc và bấm [Tab] → \"Ghi số đo\".";
+            _hintText.text = msg;
+            if (_readingInputRow != null && _readingInputRow.activeSelf && _statusText != null)
+            {
+                _statusText.text = msg;
+                _statusText.color = ChalkboardStyle.ChalkWarn;
+            }
         }
 
         private void RefreshDiagnosisButtons(FaultCircuitPreset preset)
@@ -541,6 +585,34 @@ namespace Bai25.UI
 
             _hintText = _style.CreateText("HintText", parent, string.Empty, 11.5f, ChalkboardStyle.ChalkWarn, TextAlignmentOptions.TopLeft);
             ChalkboardStyle.SetRect(_hintText.rectTransform, new Vector2(0.05f, 0.490f), new Vector2(0.95f, 0.556f));
+
+            BuildReadingInputRow(parent);
+        }
+
+        private void BuildReadingInputRow(Transform parent)
+        {
+            _readingInputRow = _style.CreateSlicedPanel("ReadingInputRow", parent, _style.ButtonSprite, new Color(0.06f, 0.14f, 0.11f, 0.96f));
+            ChalkboardStyle.SetRect(_readingInputRow.GetComponent<RectTransform>(), new Vector2(0.05f, 0.492f), new Vector2(0.95f, 0.550f));
+
+            TMP_Text lbl = _style.CreateText("ReadLbl", _readingInputRow.transform, "Số đọc:", 11.5f, ChalkboardStyle.ChalkGold, TextAlignmentOptions.Left);
+            ChalkboardStyle.SetRect(lbl.rectTransform, new Vector2(0.04f, 0.08f), new Vector2(0.32f, 0.92f));
+
+            GameObject inputGo = _style.CreateSlicedPanel("ReadingField", _readingInputRow.transform, _style.ButtonSprite, new Color(0.14f, 0.28f, 0.22f, 1f));
+            ChalkboardStyle.SetRect(inputGo.GetComponent<RectTransform>(), new Vector2(0.33f, 0.12f), new Vector2(0.96f, 0.88f));
+
+            _readingInput = inputGo.AddComponent<TMP_InputField>();
+            _readingInput.contentType = TMP_InputField.ContentType.Standard;
+            _readingInput.characterLimit = 8;
+
+            TMP_Text textComp = _style.CreateText("InputText", inputGo.transform, string.Empty, 12, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.Left);
+            ChalkboardStyle.SetRect(textComp.rectTransform, new Vector2(0.06f, 0f), new Vector2(0.94f, 1f));
+            TMP_Text placeholder = _style.CreateText("Placeholder", inputGo.transform, "vd: 0,13 hoặc 1,5", 11, new Color(0.75f, 0.82f, 0.78f, 0.65f), TextAlignmentOptions.Left);
+            ChalkboardStyle.SetRect(placeholder.rectTransform, new Vector2(0.06f, 0f), new Vector2(0.94f, 1f));
+
+            _readingInput.textViewport = inputGo.GetComponent<RectTransform>();
+            _readingInput.textComponent = textComp;
+            _readingInput.placeholder = placeholder;
+            _readingInputRow.SetActive(false);
         }
 
         private void BuildSolutionCard()

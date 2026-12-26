@@ -250,11 +250,24 @@ namespace Bai25.UI
                 "Nhận xét 1: Trong mạch nối tiếp, I như nhau tại mọi điểm. Nhận xét 2: U nguồn tăng thì I tăng, đèn sáng hơn; U đèn = U nguồn.");
 
             TMP_Text detail = _style.CreateText("StepsList", _contentArea,
-                "Bấm \"Lời giải từng bước\" hoặc bấm từng ô ở bảng bên phải để xem chi tiết.",
-                14, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.TopLeft);
-            ChalkboardStyle.SetRect(detail.rectTransform, new Vector2(0.04f, 0.18f), new Vector2(0.96f, 0.95f));
+                "Đối chiếu 2 sơ đồ mạch mẫu bên dưới. Bấm \"Lời giải từng bước\" hoặc từng ô bảng phải để xem chi tiết.",
+                13.5f, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.TopLeft);
+            ChalkboardStyle.SetRect(detail.rectTransform, new Vector2(0.04f, 0.80f), new Vector2(0.96f, 0.96f));
 
-            AddButton("Lời giải từng bước", ChalkboardStyle.AccentBlue, new Vector2(0.04f, 0.02f), new Vector2(0.28f, 0.14f), () => ShowAllSolutions(detail));
+            GameObject posterRow = new GameObject("ResultDiagramsRow");
+            posterRow.transform.SetParent(_contentArea, false);
+            ChalkboardStyle.SetRect(posterRow.AddComponent<RectTransform>(), new Vector2(0.04f, 0.18f), new Vector2(0.96f, 0.78f));
+            AddDiagramCard(posterRow.transform, "Posters/Tex_Poster_25_1", "Hình 25.1: Đo cường độ dòng điện I",
+                new Vector2(0.00f, 0f), new Vector2(0.485f, 1f));
+            AddDiagramCard(posterRow.transform, "Posters/Tex_Poster_25_2", "Hình 25.2: Đo hiệu điện thế U",
+                new Vector2(0.515f, 0f), new Vector2(1.00f, 1f));
+
+            AddButton("Lời giải từng bước", ChalkboardStyle.AccentBlue, new Vector2(0.04f, 0.02f), new Vector2(0.28f, 0.14f), () =>
+            {
+                posterRow.SetActive(false);
+                ChalkboardStyle.SetRect(detail.rectTransform, new Vector2(0.04f, 0.18f), new Vector2(0.96f, 0.95f));
+                ShowAllSolutions(detail);
+            });
             AddButton("Đóng", ChalkboardStyle.AccentBlue, new Vector2(0.30f, 0.02f), new Vector2(0.45f, 0.14f), Hide);
             AddButton("Đổi tham số", ChalkboardStyle.AccentAmber, new Vector2(0.47f, 0.02f), new Vector2(0.68f, 0.14f), () =>
             {
@@ -266,6 +279,25 @@ namespace Bai25.UI
                 _onResetTables?.Invoke();
                 _sim.Replay(keepParams: true, Time.unscaledTime);
             });
+        }
+
+        private void AddDiagramCard(Transform parent, string resourcePath, string caption, Vector2 min, Vector2 max)
+        {
+            GameObject card = _style.CreateSlicedPanel("DiagramCard", parent, _style.CardSprite, Color.white);
+            ChalkboardStyle.SetRect(card.GetComponent<RectTransform>(), min, max);
+
+            Texture2D tex = Resources.Load<Texture2D>(resourcePath);
+            if (tex != null)
+            {
+                var imgGo = new GameObject("DiagramImg");
+                imgGo.transform.SetParent(card.transform, false);
+                ChalkboardStyle.SetRect(imgGo.AddComponent<RectTransform>(), new Vector2(0.04f, 0.16f), new Vector2(0.96f, 0.94f));
+                var raw = imgGo.AddComponent<RawImage>();
+                raw.texture = tex;
+            }
+
+            TMP_Text cap = _style.CreateText("Caption", card.transform, caption, 12, ChalkboardStyle.ChalkGold, TextAlignmentOptions.Center);
+            ChalkboardStyle.SetRect(cap.rectTransform, new Vector2(0.04f, 0.02f), new Vector2(0.96f, 0.14f));
         }
 
         private void ShowAllSolutions(TMP_Text detail)
