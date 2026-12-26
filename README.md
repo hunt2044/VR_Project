@@ -82,12 +82,14 @@ VR_Project/
 │   └── Textures/
 │       ├── Graphics/                   # Texture phòng học, poster, normal map nhẹ
 │       └── Procedural/                 # Texture mặt đồng hồ, nhãn pin, gỗ, gạch
-├── Packages/                           # Danh sách package & lockfile
-├── ProjectSettings/                    # Cấu hình Unity 6000.6.7f1 & Player Settings
-├── AGENTS.md                           # Quy ước đóng góp & yêu cầu bài học
-├── change.md                           # Nhật ký thay đổi code & logic
-├── CREDITS.md                          # Nguồn tài nguyên & giấy phép
-├── ISSUES.md                           # Danh sách vấn đề còn tồn đọng
+├── docs/                           # Tài liệu dự án
+│   ├── AdjustableCircuit.md        # Thiết kế bảng mạch nghiêng điều chỉnh được
+│   ├── change.md                   # Nhật ký thay đổi code & logic
+│   ├── CREDITS.md                  # Nguồn tài nguyên & giấy phép
+│   └── ISSUES.md                   # Danh sách vấn đề còn tồn đọng
+├── Packages/                       # Danh sách package & lockfile
+├── ProjectSettings/                # Cấu hình Unity 6000.6.7f1 & Player Settings
+├── AGENTS.md                       # Quy ước đóng góp & yêu cầu bài học
 └── README.md
 ```
 
@@ -162,6 +164,7 @@ Mở **Window → General → Test Runner → EditMode**, chọn `Bai25.Tests` v
 ## Tài liệu liên quan
 
 - [AGENTS.md](AGENTS.md) – Quy ước dự án, phân công và checklist nghiệm thu
-- [change.md](change.md) – Nhật ký chi tiết các thay đổi code, logic và đồ họa
-- [ISSUES.md](ISSUES.md) – Các vấn đề còn tồn đọng và thứ tự ưu tiên xử lý
-- [CREDITS.md](CREDITS.md) – Nguồn tài nguyên và giấy phép (OFL-1.1 / procedural)
+- [docs/AdjustableCircuit.md](docs/AdjustableCircuit.md) – Thiết kế bảng mạch nghiêng điều chỉnh được
+- [docs/change.md](docs/change.md) – Nhật ký chi tiết các thay đổi code, logic và đồ họa
+- [docs/ISSUES.md](docs/ISSUES.md) – Các vấn đề còn tồn đọng và thứ tự ưu tiên xử lý
+- [docs/CREDITS.md](docs/CREDITS.md) – Nguồn tài nguyên và giấy phép (OFL-1.1 / procedural)
