@@ -211,3 +211,15 @@ Tách hai file lớn nhất trong runtime thành các module ngắn, rõ trách 
   - Cấu hình: WebGL2, `Compression Disabled`, `Code Optimization: Disk Size`.
   - Tổng dung lượng: **`35,10 MB`** (`WebGL.wasm` `21,16 MB`, `WebGL.data` `13,63 MB`, `WebGL.framework.js` `0,27 MB`, `WebGL.loader.js` `0,02 MB`, `index.html` `0,01 MB`).
 - Cập nhật trạng thái `[x]` tương ứng trong `ISSUES.md`.
+
+---
+
+## 14. Nâng cấp ánh sáng, đổ bóng, hậu kỳ ACES & âm thanh procedural (Giai đoạn 4)
+
+- **`Assets/Scripts/Audio/LabAudioFeedback.cs`** (mới): tự tổng hợp âm thanh bằng `AudioClip.Create` (click công tắc/xoay cực, chuông ghi ô/chuyển cảnh, âm cảnh báo lỗi), phím **`M`** tắt/bật tiếng; tự khởi tạo trong `CrosshairHUD.Start()`.
+- **`Assets/Scripts/Visuals/LabVisualEffects.cs`** (sửa lỗi): lưu & khôi phục `_EmissionColor` gốc ở `UpdateInspectPulse()` khi rời vật hoặc rời Cảnh 1; căn mũi tên 3D theo `targetSlot.up` của bảng nghiêng 16°.
+- **`Assets/Editor/Stage4LightingAndPolishUpgrader.cs`** (mới) + **`Assets/Editor/WebBuildConfigurator.cs`**:
+  - Sửa lỗi `Assets/Settings/LabVolumeProfile.asset` trước đây lưu 3 sub-asset rỗng `{fileID: 0}` → gắn đúng qua `AssetDatabase.AddObjectToAsset` (`Tonemapping ACES`, `ColorAdjustments`, `Bloom` ngưỡng `1.15` nhẹ, `Vignette 0.16`).
+  - Nâng cấp `Web High` (`PC_RPAsset`): `HDR On`, `4 shadow cascades`, `SoftShadowQuality = High (2)`, `2048` main shadow + `1024` additional light shadows (`Web Low` vẫn nhẹ `HDR Off`, `2 cascades`, `1024`).
+  - Thêm `Stage4_LightingRig` vào `LabLesson25.unity`: Directional key light ấm (`42°`), `BenchKeySpot` đổ bóng mềm xuống bảng mạch, `WindowCoolFill` tạo tương phản ấm/lạnh, `BenchReflectionProbe` (box projection `256`), `AmbientMode.Trilight`, tinh chỉnh PBR kim loại/gỗ/mặt bàn và bật đổ bóng cho thiết bị trên `LabTable`.
+- **`AGENTS.md`**: đồng bộ phiên bản `6000.6.7f1` và sơ đồ thư mục `Assets/Scripts/{Lab,Interaction,Player,UI,Visuals,Audio}/`.

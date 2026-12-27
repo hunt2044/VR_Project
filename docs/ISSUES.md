@@ -1,6 +1,6 @@
 # Danh sách vấn đề còn tồn đọng – Phòng thực hành ảo Bài 25
 
-Cập nhật lần cuối: `2026-12-26` (nhánh `codex/graphics-upgrade`)
+Cập nhật lần cuối: `2026-12-27` (nhánh `codex/graphics-upgrade`)
 
 Tài liệu này tổng hợp các điểm còn hạn chế, rủi ro và công việc cần làm tiếp trước khi nộp / bảo vệ **Phòng thực hành vật lí ảo – KHTN 8, Bài 25**.
 
@@ -33,9 +33,7 @@ Tài liệu này tổng hợp các điểm còn hạn chế, rủi ro và công 
   - `Tools → Build Lab Scene` hiện hỏi xác nhận trước khi ghi đè `LabLesson25.unity` (khi không chạy batchmode). Vẫn cần đồng bộ code dựng nếu muốn tái sinh scene giống hệt bản hiện tại.
 - [ ] **Nhánh `codex/graphics-upgrade` chưa push / mở PR về `main`**
   - Hiện gồm 3 commit riêng biệt: `ec72e70` (Giai đoạn 1), `aa7a133` (Giai đoạn 2), `8cddd22` (Giai đoạn 3).
-- [ ] **Chênh lệch cấu trúc so với `AGENTS.md` ban đầu**
-  - Tài liệu `AGENTS.md` mô tả hướng chia module `Assets/Bai25/{Simulation,Interaction,Presentation}/` và `GameContracts.cs`. Code thực tế đang chạy ổn trên `Assets/Scripts/{Lab,Interaction,Player,UI,Visuals}/`.
-  - **Cần làm**: thống nhất giữa nhóm và giảng viên (cập nhật lại `AGENTS.md` theo code thực tế hoặc refactor nếu bắt buộc).
+- [x] **Đã đồng bộ `AGENTS.md` với cấu trúc code thực tế (`6000.6.7f1`, `Assets/Scripts/{Lab,Interaction,Player,UI,Visuals,Audio}/`)**
 
 ---
 
@@ -45,8 +43,13 @@ Tài liệu này tổng hợp các điểm còn hạn chế, rủi ro và công 
   - Ô nhập **Số đọc** trong panel phải chấp nhận dấu `,` hoặc `.`, kiểm tra sai số (`±0,02 A` cho ampe kế, `±0,1 V` cho vôn kế) trước khi ghi vào bảng (`Lesson25Simulation.CommitWithStudentReading`).
 - [x] **Đã hiển thị 2 sơ đồ mạch mẫu ngay trong màn Kết quả (Cảnh 7)**
   - Nạp runtime từ `Assets/Resources/Posters/Tex_Poster_25_1.png` và `Tex_Poster_25_2.png` (hoạt động cả trên WebGL). Bấm `Lời giải từng bước` sẽ ẩn ảnh để xem danh sách lời giải.
-- [ ] **Chưa có âm thanh phản hồi tối thiểu**
-  - Thêm tiếng click công tắc `K`, tiếng khớp khi cắm đúng ô và âm cảnh báo nhẹ khi lắp sai sẽ tăng cảm giác trực quan khi thực hành.
+- [x] **Đã thêm âm thanh phản hồi procedural WebGL-safe (`LabAudioFeedback.cs`)**
+  - Tự tổng hợp tiếng click (công tắc `K`, xoay cực `[R]`, nhấc/thả), tiếng chuông khi ghi đúng ô/chuyển cảnh, và âm cảnh báo khi thao tác bị từ chối. Bấm phím `M` để tắt/bật tiếng. Không dùng file âm thanh ngoài.
+- [x] **Đã sửa lỗi khôi phục emission ở `LabVisualEffects.UpdateInspectPulse()`**
+  - Lưu và khôi phục `_EmissionColor` gốc mỗi khi rời tâm ngắm hoặc rời khỏi Cảnh 1; mũi tên 3D căn theo pháp tuyến `targetSlot.up` của bảng nghiêng 16°.
+- [x] **Đã nâng cấp tối đa ánh sáng, đổ bóng, phản chiếu & hậu kỳ (`Stage4LightingAndPolishUpgrader.cs`)**
+  - Sửa lỗi `LabVolumeProfile.asset` bị 3 sub-asset `{fileID: 0}` bằng `AssetDatabase.AddObjectToAsset`: bật ACES Tonemapping, ColorAdjustments, Bloom ngưỡng cao (`1.15`, `intensity 0.24`, 3 iterations) và Vignette nhẹ (`0.16`).
+  - Nâng `Web High` lên HDR + 4 shadow cascades + Soft Shadow High (`2048`) + Additional Light Shadows (`1024`), thêm `BenchKeySpot`, `WindowCoolFill`, `BenchReflectionProbe` (box projection `256`), `AmbientMode.Trilight`, và bật `ShadowCastingMode.On` cho thiết bị trên bàn.
 - [ ] **Cân chỉnh lại mốc thưởng tốc độ (`≤ 8 phút`)**
   - Chưa đo thời gian hoàn thành thực tế của người chơi mới khi phải thao tác `WASD` + `Tab` + click UI liên tục.
 

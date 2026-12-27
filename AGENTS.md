@@ -8,7 +8,7 @@ Keep student-facing text in Vietnamese, including prompts, errors, meter labels,
 
 ## Editor setup and entry points
 
-- Use Unity 6.6 (`6000.6.4f1`) and add Web Build Support for WebGL work. Check `ProjectSettings/ProjectVersion.txt`, `Packages/manifest.json`, `Packages/packages-lock.json`, and `git status --short` before changing versions, packages, or build settings. The current stack uses URP 17.6.0, Input System 1.20.0, uGUI with TextMesh Pro, and Unity Test Framework 1.8.0.
+- Use Unity 6.6 (`6000.6.7f1`) and add Web Build Support for WebGL work. Check `ProjectSettings/ProjectVersion.txt`, `Packages/manifest.json`, `Packages/packages-lock.json`, and `git status --short` before changing versions, packages, or build settings. The current stack uses URP, Input System, uGUI with TextMesh Pro (`NotoSans-Regular SDF` global fallback), and Unity Test Framework.
 - Run `git lfs install` once per clone and `git lfs pull` if binary assets have not been hydrated.
 - Open `Assets/Scenes/LabLesson25.unity` and enter Play Mode. This is the enabled scene in `ProjectSettings/EditorBuildSettings.asset`. Use the checked-in scene for normal development. `Assets/Scenes/SampleScene.unity` is the template scene.
 - In the prototype, click the Game view or Web canvas to lock the cursor, use the mouse to look, use WASD to move, and use Shift to sprint. Aim at the battery, switch, or blackboard and press E to use it. Hold and release the left mouse button to move a holdable object. Esc releases the cursor. F3 toggles the statistics panel and F4 cycles quality levels.
@@ -18,13 +18,14 @@ Keep student-facing text in Vietnamese, including prompts, errors, meter labels,
 
 | Path | Responsibility |
 | --- | --- |
-| `Assets/Scripts/Lab/` | `CircuitMath` provides pure C# calculation and rounding. `LabBenchController` owns the active battery and switch state and refreshes lamp and meter outputs. `BatteryItem` carries the voltage and `MeterNeedle3D` renders readings with a needle and a TMP display. |
-| `Assets/Scripts/Interaction/` | `PlayerInteractor` raycasts from the camera and handles hover, use, hold, release, and device-type snapping. `InteractableObject` carries device metadata, the return pose, and highlight behavior. |
-| `Assets/Scripts/Player/` | `FirstPersonController` handles keyboard movement, mouse look, and cursor locking. |
-| `Assets/Scripts/UI/` | `CrosshairHUD` owns prompts and the blackboard guide. `FpsCounterHUD` shows diagnostics and changes quality level. |
-| `Assets/Editor/` | `SceneBuilder` composes the lab scene and bakes lighting. The procedural factories generate meshes and textures. `WebBuildConfigurator` configures and builds WebGL. |
-| `Assets/Scenes/`, `Assets/Settings/` | Lab scene, baked lighting, and URP and volume settings. Procedural outputs are also stored in `Assets/Materials/`, `Assets/Meshes/`, and `Assets/Textures/Procedural/`. |
-| `Assets/Tests/` | `Bai25.Tests` is the Editor-only NUnit test assembly. `CircuitMathTests` exercises the 1.5 V rounding boundary and the 6 V scale limit, including lamp brightness. |
+| `Assets/Scripts/Lab/` | `CircuitMath`, `Lesson25Simulation`, `LessonContracts`, `LessonPresets`, `LessonScoring` provide pure C# calculations, 8-stage flow, fault presets, quiz, and scoring. `LabBenchController`, `AdjustableBoard`, `BatteryItem`, and `MeterNeedle3D` drive the 3D bench. |
+| `Assets/Scripts/Interaction/` | `PlayerInteractor` raycasts from the camera and handles hover, use (`E`), polarity flip (`R`), hold, release, and device-type snapping. `InteractableObject` carries device metadata, return pose, polarity, and highlight behavior. |
+| `Assets/Scripts/Player/` | `FirstPersonController` handles keyboard movement, mouse look, and cursor locking (`Tab` / `Esc`). |
+| `Assets/Scripts/UI/` | `LessonHUDController`, `LessonModals`, `LessonReportTables`, `ChalkboardStyle` render the chalkboard HUD, reading input, tables, and popups. `CrosshairHUD`, `DeviceInspector`, and `FpsCounterHUD` handle prompts, inspection, and diagnostics (`F3`/`F4`). |
+| `Assets/Scripts/Visuals/` & `Assets/Scripts/Audio/` | `LabVisualEffects` renders lamp halo, slot pads, 3D guide arrow, error flash, and punch scale. `LabAudioFeedback` synthesizes procedural click/chime/error audio (`M` to mute). |
+| `Assets/Editor/` | `SceneBuilder`, `Stage1ClassroomUpgrader`, `Stage4LightingAndPolishUpgrader`, `VietnameseFontSetup`, procedural factories, and `WebBuildConfigurator`. |
+| `Assets/Scenes/`, `Assets/Settings/`, `Assets/Resources/` | Lab scene, baked lighting, URP/volume settings, and runtime-loaded circuit diagram posters. |
+| `Assets/Tests/` | `Bai25.Tests` is the Editor-only NUnit test assembly (`BoardGeometryTests`, `CircuitMathTests`, `Lesson25SimulationTests`). |
 
 `Assets/Scripts/Bai25.Runtime.asmdef` defines the `Bai25.Runtime` assembly. Keep calculations independent of Unity objects where practical. The current interaction code calls `LabBenchController` directly. The controller applies `CircuitMath` and sends rounded values to `MeterNeedle3D`. Keep the scene wiring and `SceneBuilder` consistent when changing generated objects or serialized references.
 

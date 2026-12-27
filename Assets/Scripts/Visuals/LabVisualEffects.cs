@@ -42,6 +42,10 @@ namespace Bai25.Visuals
         private Vector3 _punchBaseScale;
         private float _punchTimer;
 
+        private InteractableObject _pulsedObject;
+        private readonly List<Renderer> _pulseRenderers = new List<Renderer>();
+        private readonly List<Color> _pulseOrigColors = new List<Color>();
+
         private float _currentBrightness;
 
         public void Initialize(LabBenchController bench, PlayerInteractor interactor)
@@ -318,7 +322,7 @@ namespace Bai25.Visuals
             if (!show) return;
 
             float bob = Mathf.Sin(Time.unscaledTime * 4.5f) * 0.025f;
-            _guideArrow.position = targetSlot.position + Vector3.up * (0.24f + bob);
+            _guideArrow.position = targetSlot.position + targetSlot.up * (0.24f + bob);
             _guideArrow.Rotate(Vector3.up, 65f * Time.unscaledDeltaTime, Space.World);
         }
 
@@ -364,19 +368,53 @@ namespace Bai25.Visuals
         private void UpdateInspectPulse()
         {
             if (_bench == null || _bench.Lesson == null || _interactor == null) return;
-            if (_bench.Lesson.Stage != LessonStage.InspectEquipment) return;
 
-            InteractableObject hov = _interactor.HoveredObject;
-            if (hov == null || hov.DeviceKind == LabDeviceKind.Lamp) return;
+            InteractableObject target = _bench.Lesson.Stage == LessonStage.InspectEquipment
+                ? _interactor.HoveredObject
+                : null;
+            if (target != null && target.DeviceKind == LabDeviceKind.Lamp) target = null;
+
+            if (_pulsedObject != target)
+            {
+                RestorePulseRenderers();
+                _pulsedObject = target;
+                if (_pulsedObject != null)
+                {
+                    foreach (Renderer r in _pulsedObject.GetComponentsInChildren<Renderer>())
+                    {
+                        if (r == null || r.material == null || !r.material.HasProperty("_EmissionColor")) continue;
+                        _pulseRenderers.Add(r);
+                        _pulseOrigColors.Add(r.material.GetColor("_EmissionColor"));
+                    }
+                }
+            }
+
+            if (_pulsedObject == null) return;
 
             float pulse = 0.25f + 0.22f * (Mathf.Sin(Time.unscaledTime * 6f) * 0.5f + 0.5f);
             Color c = new Color(0.28f, 0.58f, 0.85f) * pulse;
-            foreach (Renderer r in hov.GetComponentsInChildren<Renderer>())
+            for (int i = 0; i < _pulseRenderers.Count; i++)
             {
-                if (r == null || r.material == null || !r.material.HasProperty("_EmissionColor")) continue;
+                Renderer r = _pulseRenderers[i];
+                if (r == null || r.material == null) continue;
                 r.material.SetColor("_EmissionColor", c);
                 r.material.EnableKeyword("_EMISSION");
             }
+        }
+
+        private void RestorePulseRenderers()
+        {
+            for (int i = 0; i < _pulseRenderers.Count; i++)
+            {
+                Renderer r = _pulseRenderers[i];
+                if (r == null || r.material == null) continue;
+                Color orig = i < _pulseOrigColors.Count ? _pulseOrigColors[i] : Color.black;
+                r.material.SetColor("_EmissionColor", orig);
+                if (orig.maxColorComponent <= 0.001f) r.material.DisableKeyword("_EMISSION");
+            }
+            _pulseRenderers.Clear();
+            _pulseOrigColors.Clear();
+            _pulsedObject = null;
         }
     }
 }

@@ -61,12 +61,14 @@ namespace Bai25.Editor
 
             if (highAsset != null)
             {
-                ConfigureUrpAsset(highAsset, renderScale: 1.0f, msaaSamples: 4, shadowRes: 2048, shadowDistance: 15f);
+                ConfigureUrpAsset(highAsset, renderScale: 1.0f, msaaSamples: 4, shadowRes: 2048,
+                    shadowDistance: 14f, cascades: 4, softQuality: 2, supportsHdr: true, additionalShadows: true);
             }
 
             if (lowAsset != null)
             {
-                ConfigureUrpAsset(lowAsset, renderScale: 0.85f, msaaSamples: 2, shadowRes: 1024, shadowDistance: 12f);
+                ConfigureUrpAsset(lowAsset, renderScale: 0.85f, msaaSamples: 2, shadowRes: 1024,
+                    shadowDistance: 12f, cascades: 2, softQuality: 1, supportsHdr: false, additionalShadows: false);
             }
 
             UnityEngine.Object[] qualityAssets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/QualitySettings.asset");
@@ -83,8 +85,8 @@ namespace Bai25.Editor
 
                     SerializedProperty highLevel = levels.GetArrayElementAtIndex(1);
                     highLevel.FindPropertyRelative("name").stringValue = "Web High";
-                    highLevel.FindPropertyRelative("shadowDistance").floatValue = 15f;
-                    highLevel.FindPropertyRelative("shadowCascades").intValue = 2;
+                    highLevel.FindPropertyRelative("shadowDistance").floatValue = 14f;
+                    highLevel.FindPropertyRelative("shadowCascades").intValue = 4;
 
                     // Đảm bảo Web High không bị loại khỏi WebGL
                     SerializedProperty excluded = highLevel.FindPropertyRelative("excludedTargetPlatforms");
@@ -126,22 +128,27 @@ namespace Bai25.Editor
             float renderScale,
             int msaaSamples,
             int shadowRes,
-            float shadowDistance)
+            float shadowDistance,
+            int cascades,
+            int softQuality,
+            bool supportsHdr,
+            bool additionalShadows)
         {
             asset.renderScale = renderScale;
             asset.msaaSampleCount = msaaSamples;
-            asset.supportsHDR = false;
+            asset.supportsHDR = supportsHdr;
             asset.shadowDistance = shadowDistance;
-            asset.shadowCascadeCount = 2;
-            asset.shadowDepthBias = 1.0f;
-            asset.shadowNormalBias = 1.0f;
+            asset.shadowCascadeCount = cascades;
+            asset.shadowDepthBias = 0.6f;
+            asset.shadowNormalBias = 0.8f;
             asset.useSRPBatcher = true;
 
             SerializedObject so = new SerializedObject(asset);
             SetProp(so, "m_MainLightShadowmapResolution", shadowRes);
             SetProp(so, "m_SoftShadowsSupported", 1);
-            SetProp(so, "m_SoftShadowQuality", 1);
-            SetProp(so, "m_AdditionalLightShadowsSupported", 0);
+            SetProp(so, "m_SoftShadowQuality", softQuality);
+            SetProp(so, "m_AdditionalLightShadowsSupported", additionalShadows ? 1 : 0);
+            SetProp(so, "m_AdditionalLightsShadowmapResolution", 1024);
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(asset);
         }
