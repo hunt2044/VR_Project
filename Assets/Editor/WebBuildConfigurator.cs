@@ -16,7 +16,7 @@ namespace Bai25.Editor
     /// </summary>
     public static class WebBuildConfigurator
     {
-        private const string ScenePath = "Assets/Scenes/LabLesson25.unity";
+        private const string ScenePath = SceneBuilder.ScenePath;
         private const string WebLowRpPath = "Assets/Settings/Mobile_RPAsset.asset";
         private const string WebHighRpPath = "Assets/Settings/PC_RPAsset.asset";
 

@@ -1,6 +1,7 @@
 using Bai25.Player;
 using Bai25.Lab;
 using Bai25.UI;
+using Bai25.VR;
 using UnityEngine;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
@@ -12,7 +13,7 @@ namespace Bai25.Interaction
     /// Bắn raycast từ giữa camera trong tầm 2,5 m để highlight, bấm [E] tương tác,
     /// và giữ chuột trái để nhấc/thả/snap dụng cụ vào bảng mạch.
     /// </summary>
-    public sealed class PlayerInteractor : MonoBehaviour
+    public sealed class PlayerInteractor : LabInteractor
     {
         [SerializeField] private Transform cameraTransform;
         [SerializeField] private LabBenchController labBench;
@@ -31,23 +32,24 @@ namespace Bai25.Interaction
         private float _feedbackUntil;
         private FirstPersonController _player;
         private DeviceInspector _inspector;
+        private VRClassroomProps _room;
+        private ClassroomPointer _roomPointer;
+        private Ray Aim => new Ray(cameraTransform.position, cameraTransform.forward);
         private InteractableObject _pressed;
         private float _pressedAt;
 
-        public event System.Action BlackboardInteracted;
-        public event System.Action ReportRequested;
-
-        // Visual-only state and events for LabVisualEffects (Stage 2)
         public InteractableObject HoveredObject => _hovered;
-        public bool IsHandlingDevice => _heldObject != null || _pressed != null ||
+        public override bool IsHandlingDevice => _heldObject != null || _pressed != null || _roomPointer?.Busy == true ||
                                         (_inspector != null && _inspector.BlocksInput);
-        public event System.Action<InteractableObject> HeldDeviceChanged;
-        public event System.Action<InteractableObject> ErrorFeedbackTriggered;
-        public event System.Action<InteractableObject> DevicePunched;
 
         private void Start()
         {
             _player = GetComponent<FirstPersonController>();
+            if (TryGetComponent(out _room))
+            {
+                _roomPointer = new ClassroomPointer(_room, RequestGuide);
+                _room.PropFeedback += ShowFeedback;
+            }
             _inspector = gameObject.AddComponent<DeviceInspector>();
             _inspector.Initialize(cameraTransform.GetComponent<Camera>(), labBench, hud, _player);
         }
@@ -64,6 +66,7 @@ namespace Bai25.Interaction
         {
             if (cameraTransform == null || _inspector.BlocksInput || _player.Inspecting)
             {
+                _roomPointer?.Cancel();
                 return;
             }
 
@@ -86,11 +89,10 @@ namespace Bai25.Interaction
         private void UpdateHover()
         {
             InteractableObject hitObj = null;
-            Ray ray = new Ray(cameraTransform.position, cameraTransform.forward);
-            if (Physics.Raycast(ray, out RaycastHit hit, interactDistance))
-            {
+            bool hasHit = Physics.Raycast(Aim, out RaycastHit hit, interactDistance);
+            bool roomTarget = _roomPointer != null && _roomPointer.Hover(_pressed == null ? hit : default);
+            if (hasHit && !roomTarget)
                 hitObj = hit.collider.GetComponentInParent<InteractableObject>();
-            }
 
             if (_hovered != hitObj)
             {
@@ -109,7 +111,7 @@ namespace Bai25.Interaction
 
             if (hud != null && Time.unscaledTime >= _feedbackUntil)
             {
-                hud.SetPrompt(_hovered != null ? _hovered.PromptText : string.Empty);
+                hud.SetPrompt(_hovered != null ? _hovered.PromptText : _roomPointer?.Prompt);
             }
         }
 
@@ -142,21 +144,26 @@ namespace Bai25.Interaction
             if (Cursor.lockState != CursorLockMode.Locked || _player.LockFrame == Time.frameCount)
             {
                 _pressed = null;
+                _roomPointer?.Cancel();
                 return;
             }
+
+            if (_pressed == null && _roomPointer != null &&
+                _roomPointer.Handle(Aim, transform.rotation, ePressed, leftDown, held, leftUp))
+                return;
 
             if (rPressed && _hovered != null &&
                 (_hovered.DeviceKind == LabDeviceKind.Ammeter || _hovered.DeviceKind == LabDeviceKind.Voltmeter))
             {
                 if (labBench != null && labBench.IsSwitchClosed && labBench.IsInstalled(_hovered))
                 {
-                    ErrorFeedbackTriggered?.Invoke(_hovered);
+                    NotifyError(_hovered);
                     ShowFeedback("Công tắc K đang đóng. Hãy mở K trước khi xoay cực.");
                 }
                 else
                 {
                     _hovered.TogglePolarity();
-                    DevicePunched?.Invoke(_hovered);
+                    NotifyUse(_hovered);
                     labBench?.RefreshCircuit();
                     ShowFeedback(_hovered.IsReversedPolarity ? "Đã xoay sang cực NGƯỢC (- / +)." : "Đã xoay về cực ĐÚNG (+ / -).");
                 }
@@ -254,11 +261,22 @@ namespace Bai25.Interaction
             _pressed = null;
         }
 
-        private void OnDisable() => EndRheostatDrag();
+        private void OnDisable()
+        {
+            EndRheostatDrag();
+            _roomPointer?.Cancel();
+        }
+
+        private void OnDestroy()
+        {
+            if (_room != null) _room.PropFeedback -= ShowFeedback;
+        }
 
         private void OnApplicationFocus(bool focused)
         {
-            if (!focused) EndRheostatDrag();
+            if (focused) return;
+            EndRheostatDrag();
+            _roomPointer?.Cancel();
         }
 
         private void ExecutePrimaryUse(InteractableObject target)
@@ -267,7 +285,7 @@ namespace Bai25.Interaction
             {
                 case LabDeviceKind.Switch:
                     labBench?.ToggleSwitch();
-                    DevicePunched?.Invoke(target);
+                    NotifyUse(target);
                     break;
                 case LabDeviceKind.Rheostat:
                     _inspector.Open(target);
@@ -275,15 +293,15 @@ namespace Bai25.Interaction
                 case LabDeviceKind.Battery:
                     if (labBench != null && !labBench.TrySelectBattery(target, out string feedback))
                     {
-                        ErrorFeedbackTriggered?.Invoke(target);
+                        NotifyError(target);
                         ShowFeedback(feedback);
                     }
                     break;
                 case LabDeviceKind.ReportSheet:
-                    ReportRequested?.Invoke();
+                    RequestReport();
                     break;
                 case LabDeviceKind.Blackboard:
-                    BlackboardInteracted?.Invoke();
+                    RequestGuide();
                     break;
             }
         }
@@ -292,7 +310,7 @@ namespace Bai25.Interaction
         {
             if (labBench != null && !labBench.TryTakeEquipment(target))
             {
-                ErrorFeedbackTriggered?.Invoke(target);
+                NotifyError(target);
                 ShowFeedback("Mở công tắc K trước khi di chuyển dụng cụ.");
                 return;
             }
@@ -301,7 +319,7 @@ namespace Bai25.Interaction
             _heldObject = target;
             _hovered = null;
             target.SetHighlighted(false);
-            HeldDeviceChanged?.Invoke(_heldObject);
+            NotifyHeld(_heldObject);
 
             _heldColliders = target.GetComponentsInChildren<Collider>();
             // The root may be at the foot of a meter or behind a jumper's plugs.
@@ -366,7 +384,7 @@ namespace Bai25.Interaction
             if (rPressed && (_heldObject.DeviceKind == LabDeviceKind.Ammeter || _heldObject.DeviceKind == LabDeviceKind.Voltmeter))
             {
                 _heldObject.TogglePolarity();
-                DevicePunched?.Invoke(_heldObject);
+                NotifyUse(_heldObject);
                 if (hud != null)
                 {
                     hud.SetPrompt(_heldObject.IsReversedPolarity
@@ -385,7 +403,7 @@ namespace Bai25.Interaction
         {
             InteractableObject obj = _heldObject;
             _heldObject = null;
-            HeldDeviceChanged?.Invoke(null);
+            NotifyHeld(null);
 
             // Resolve the drop under the crosshair while the held colliders are disabled.
             Ray aim = new Ray(cameraTransform.position, cameraTransform.forward);
@@ -415,7 +433,7 @@ namespace Bai25.Interaction
                 if (feedback != null)
                 {
                     obj.ReturnHome();
-                    ErrorFeedbackTriggered?.Invoke(obj);
+                    NotifyError(obj);
                     ShowFeedback(feedback);
                     return;
                 }

@@ -1,4 +1,3 @@
-using System;
 using UnityEngine;
 
 namespace Bai25.VR
@@ -15,7 +14,7 @@ namespace Bai25.VR
         SpareBatteryBox,
         GlobeModel,
         TrashPaperGame,
-        ClassBell
+        ResultSheet
     }
 
     public sealed class VRPropInteractable : MonoBehaviour
@@ -23,7 +22,6 @@ namespace Bai25.VR
         [SerializeField] private ClassroomPropKind propKind;
         [SerializeField] private string displayName;
         [SerializeField] private string actionHint;
-        [SerializeField] private bool allowDuringClass;
 
         private Renderer[] _renderers;
         private Color[] _origEmissions;
@@ -32,14 +30,12 @@ namespace Bai25.VR
         public ClassroomPropKind PropKind => propKind;
         public string DisplayName => displayName;
         public string ActionHint => actionHint;
-        public bool AllowDuringClass => allowDuringClass;
 
-        public void Configure(ClassroomPropKind kind, string title, string hint, bool allowInClass = false)
+        public void Configure(ClassroomPropKind kind, string title, string hint)
         {
             propKind = kind;
             displayName = title;
             actionHint = hint;
-            allowDuringClass = allowInClass;
         }
 
         private void Awake()
@@ -71,7 +67,8 @@ namespace Bai25.VR
             for (int i = 0; i < _renderers.Length; i++)
             {
                 Renderer r = _renderers[i];
-                if (r == null || r.name.Contains("Bulb") || r.material == null || !r.material.HasProperty("_EmissionColor"))
+                if (r == null || r.name.Contains("Bulb") || r.name.EndsWith("Pages") ||
+                    r.sharedMaterial == null || !r.sharedMaterial.HasProperty("_EmissionColor"))
                     continue;
                 if (on)
                 {

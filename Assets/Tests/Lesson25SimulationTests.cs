@@ -137,17 +137,19 @@ namespace Bai25.Tests
         }
 
         [Test]
-        public void StartAndSkip_GoDirectlyToParameters()
+        public void NewAndResetLessons_OpenUnlockedParameters()
         {
             var sim = new Lesson25Simulation();
+            Assert.AreEqual(LessonStage.ConfigureParams, sim.Stage);
+            Assert.IsFalse(sim.AreParamsLocked);
+            sim.SkipToNextStage();
+            Assert.AreEqual(LessonStage.Stage1Guided, sim.Stage);
+            Assert.IsTrue(sim.AreParamsLocked);
+
             int changes = 0;
             sim.StageChanged += () => changes++;
-            sim.StartClass();
-            sim.StartClass();
-            Assert.AreEqual(LessonStage.ConfigureParams, sim.Stage);
-            Assert.AreEqual(1, changes);
             sim.ResetAll();
-            sim.SkipToNextStage();
+            Assert.AreEqual(1, changes);
             Assert.AreEqual(LessonStage.ConfigureParams, sim.Stage);
             Assert.IsFalse(sim.AreParamsLocked);
         }
@@ -156,9 +158,6 @@ namespace Bai25.Tests
         public void FullFlow_Records10Cells_Fixes4Faults_Answers3Quiz_Scores100()
         {
             var sim = new Lesson25Simulation();
-            Assert.AreEqual(LessonStage.EnterClass, sim.Stage);
-
-            sim.StartClass();
             Assert.AreEqual(LessonStage.ConfigureParams, sim.Stage);
 
             Assert.IsTrue(sim.StartExperiment(10f, out _));

@@ -35,6 +35,7 @@ namespace Bai25.VR
         public string DisplayName => displayName;
         public GrabWeightClass WeightClass => weightClass;
         public bool IsHeld => _isHeld;
+        private float _holdDistance;
 
         public void Configure(string title, GrabWeightClass weight, float massKg, bool upright = true)
         {
@@ -72,7 +73,27 @@ namespace Bai25.VR
             if (_sharedThudClip == null) _sharedThudClip = MakeThudClip();
         }
 
-        public void BeginGrab(Vector3 targetPos, Quaternion targetRot)
+        public void BeginGrab(Ray ray, float hitDistance, Quaternion rotation)
+        {
+            _holdDistance = weightClass == GrabWeightClass.Heavy
+                ? Mathf.Clamp(hitDistance, 1.15f, 2f)
+                : Mathf.Clamp(hitDistance, .65f, 1.55f);
+            if (TryGetComponent<VRInteractiveBook>(out var book)) book.FinishReading();
+            BeginGrab(ray.GetPoint(_holdDistance), rotation);
+        }
+
+        public void FollowRay(Ray ray, Quaternion rotation, bool release)
+        {
+            Vector3 target = ray.GetPoint(_holdDistance);
+            if (release)
+            {
+                EndGrab(Time.deltaTime > .0001f ? (target - _holdTargetPos) / Time.deltaTime : Vector3.zero);
+                return;
+            }
+            UpdateGrabTarget(target, rotation);
+        }
+
+        private void BeginGrab(Vector3 targetPos, Quaternion targetRot)
         {
             if (_rb == null) return;
             if (_playerCc == null) _playerCc = FindAnyObjectByType<CharacterController>();
@@ -85,7 +106,7 @@ namespace Bai25.VR
             SetHighlighted(false);
         }
 
-        public void UpdateGrabTarget(Vector3 targetPos, Quaternion targetRot)
+        private void UpdateGrabTarget(Vector3 targetPos, Quaternion targetRot)
         {
             _holdTargetPos = targetPos;
             _holdTargetRot = targetRot;
@@ -112,7 +133,7 @@ namespace Bai25.VR
 
         private void FixedUpdate()
         {
-            if (_rb == null) return;
+            if (_rb == null || _rb.isKinematic) return;
 
             // Safety net in case an item somehow clips out of the 13x10.4m classroom
             if (transform.position.y < -1.0f)
@@ -197,7 +218,7 @@ namespace Bai25.VR
             for (int i = 0; i < _renderers.Length; i++)
             {
                 Renderer r = _renderers[i];
-                if (r == null || r.material == null || !r.material.HasProperty("_EmissionColor")) continue;
+                if (r == null || r.sharedMaterial == null || !r.sharedMaterial.HasProperty("_EmissionColor")) continue;
                 if (on)
                 {
                     r.material.SetColor("_EmissionColor", new Color(0.28f, 0.56f, 0.44f) * 0.42f);

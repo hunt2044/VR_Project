@@ -14,6 +14,7 @@ namespace Bai25.VR
         private float _openProgress;
         private Transform _readerCam;
         private Rigidbody _rb;
+        private RigidbodyInterpolation _interpolation;
         private Collider _bookCol;
         private BoxCollider _boxCol;
         private Vector3 _closedColCenter;
@@ -36,6 +37,7 @@ namespace Bai25.VR
             _homePos = transform.position;
             _homeRot = transform.rotation;
             _rb = GetComponent<Rigidbody>();
+            if (_rb != null) _interpolation = _rb.interpolation;
             _bookCol = GetComponent<Collider>();
             _boxCol = _bookCol as BoxCollider;
             if (_boxCol != null)
@@ -47,40 +49,43 @@ namespace Bai25.VR
 
         public bool ToggleRead(Transform cameraTransform)
         {
+            if (_isOpen)
+            {
+                CloseBook();
+                return false;
+            }
+
             _readerCam = cameraTransform;
             if (_playerCc == null) _playerCc = FindAnyObjectByType<CharacterController>();
-
-            _isOpen = !_isOpen;
-            if (_isOpen)
+            _isOpen = true;
+            if (_openProgress <= 0f)
             {
                 _homePos = transform.position;
                 _homeRot = transform.rotation;
-                _dropInPlaceOnClose = false;
-                SetPlayerCollisionIgnored(true);
-                if (_boxCol != null)
-                {
-                    _boxCol.center = new Vector3(0f, 0.015f, 0f);
-                    _boxCol.size = new Vector3(0.44f, 0.05f, 0.32f);
-                }
-                if (_rb != null)
-                {
-                    _rb.isKinematic = true;
-                    _rb.linearVelocity = Vector3.zero;
-                    _rb.angularVelocity = Vector3.zero;
-                }
             }
-            else
+            _dropInPlaceOnClose = false;
+            SetPlayerCollisionIgnored(true);
+            if (_boxCol != null)
             {
-                // If student walked far away while reading, close & let it drop softly right where they are
-                _dropInPlaceOnClose = _readerCam != null && Vector3.Distance(_readerCam.position, _homePos) > 2.4f;
+                _boxCol.center = new Vector3(0f, 0.015f, 0f);
+                _boxCol.size = new Vector3(0.44f, 0.05f, 0.32f);
             }
-            return _isOpen;
+            if (_rb != null && !_rb.isKinematic)
+            {
+                _rb.linearVelocity = Vector3.zero;
+                _rb.angularVelocity = Vector3.zero;
+                // The reading pose follows the camera in LateUpdate, outside the physics step.
+                _rb.interpolation = RigidbodyInterpolation.None;
+                _rb.isKinematic = true;
+            }
+            return true;
         }
 
         public void CloseBook()
         {
             if (!_isOpen) return;
             _isOpen = false;
+            if (_openProgress <= 0f) FinishReading();
             _dropInPlaceOnClose = _readerCam != null && Vector3.Distance(_readerCam.position, _homePos) > 2.4f;
         }
 
@@ -88,7 +93,7 @@ namespace Bai25.VR
         private void LateUpdate()
         {
             float target = _isOpen ? 1f : 0f;
-            if (!_isOpen && _openProgress <= 0.001f) return;
+            if (!_isOpen && _openProgress <= 0f) return;
 
             _openProgress = Mathf.MoveTowards(_openProgress, target, Time.deltaTime * 3.0f);
             float ease = Mathf.SmoothStep(0f, 1f, _openProgress);
@@ -117,25 +122,36 @@ namespace Bai25.VR
                 }
             }
 
-            if (!_isOpen && _openProgress <= 0.001f)
+            if (!_isOpen && _openProgress <= 0f)
             {
                 if (!_dropInPlaceOnClose)
                 {
                     transform.SetPositionAndRotation(_homePos, _homeRot);
                 }
-                if (_rb != null)
-                {
-                    _rb.isKinematic = false;
-                    _rb.linearVelocity = Vector3.zero;
-                    _rb.angularVelocity = Vector3.zero;
-                }
-                if (_boxCol != null)
-                {
-                    _boxCol.center = _closedColCenter;
-                    _boxCol.size = _closedColSize;
-                }
-                SetPlayerCollisionIgnored(false);
+                FinishReading();
             }
+        }
+
+        // A grab interrupts the reading animation at its current position.
+        internal void FinishReading()
+        {
+            if (_readerCam == null) return;
+            _isOpen = false;
+            _openProgress = 0f;
+            _readerCam = null;
+            if (leftCoverPivot != null) leftCoverPivot.localRotation = Quaternion.identity;
+            if (rightCoverPivot != null) rightCoverPivot.localRotation = Quaternion.identity;
+            if (_rb != null)
+            {
+                _rb.isKinematic = false;
+                _rb.interpolation = _interpolation;
+            }
+            if (_boxCol != null)
+            {
+                _boxCol.center = _closedColCenter;
+                _boxCol.size = _closedColSize;
+            }
+            SetPlayerCollisionIgnored(false);
         }
 
         private void SetPlayerCollisionIgnored(bool ignore)

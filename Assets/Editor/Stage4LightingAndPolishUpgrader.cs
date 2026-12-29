@@ -124,7 +124,7 @@ namespace Bai25.Editor
             RenderSettings.fog = false;
         }
 
-        private static void UpgradeSceneLightsAndProbes(VolumeProfile profile)
+        internal static void UpgradeSceneLightsAndProbes(VolumeProfile profile)
         {
             foreach (Light light in Object.FindObjectsByType<Light>())
             {

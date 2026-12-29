@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using Bai25.Lab;
+using Bai25.VR;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -12,6 +13,7 @@ namespace Bai25.UI
         private readonly ChalkboardStyle _style;
         private readonly Lesson25Simulation _sim;
         private readonly Action<bool> _setModalActive;
+        private readonly bool _quest;
 
         private readonly GameObject _root;
         private readonly TMP_Text _title;
@@ -26,11 +28,12 @@ namespace Bai25.UI
             ChalkboardStyle style,
             Transform parent,
             Lesson25Simulation sim,
-            Action<bool> setModalActive)
+            Action<bool> setModalActive, bool quest)
         {
             _style = style;
             _sim = sim;
             _setModalActive = setModalActive;
+            _quest = quest;
 
             _root = _style.CreatePanel("LessonModal", parent, new Color(0.04f, 0.07f, 0.06f, 0.80f));
             ChalkboardStyle.SetRect(_root.GetComponent<RectTransform>(), Vector2.zero, Vector2.one);
@@ -63,7 +66,6 @@ namespace Bai25.UI
         {
             switch (_sim.Stage)
             {
-                case LessonStage.EnterClass: ShowIntro(); break;
                 case LessonStage.ConfigureParams: ShowParameters(); break;
                 case LessonStage.Quiz: ShowQuiz(); break;
                 case LessonStage.Results: ShowResults(); break;
@@ -73,15 +75,26 @@ namespace Bai25.UI
 
         public void ShowTeacherQuick(string promptText)
         {
-            Open("NHIỆM VỤ HIỆN TẠI – BÀI 25", promptText);
+            Open("HƯỚNG DẪN THỰC HÀNH  ·  BÀI 25", promptText + "\n\n" +
+                "<b>Đo dòng điện</b>   Mắc ampe kế ở A(1) hoặc A(2), lắp dây nối vào ô còn lại. Đóng K để đọc số đo. Giữ nguyên điện áp và biến trở khi đổi vị trí.\n\n" +
+                "<b>Đo điện áp</b>   Lắp hai dây nối vào hai ô A. Đặt vôn kế ở V • NGUỒN để đo pin hoặc ở V • ĐÈN và đóng K để đo đèn.\n\n" +
+                "Mở K trước khi di chuyển dụng cụ. Chọn phiếu kết quả trên bàn để ghi số đo.");
+            _body.fontSize = 19;
+            ChalkboardStyle.SetRect(_body.rectTransform, new Vector2(.07f, .21f), new Vector2(.93f, .84f));
             AddButton("Đóng & Tiếp tục", ChalkboardStyle.AccentBlue, new Vector2(0.35f, 0.08f), new Vector2(0.65f, 0.22f), Hide);
         }
 
         public void ShowParameters()
         {
             _draftParams = _sim.Params.Clone();
-            Open("BÀI 25  ·  CẤU HÌNH THAM SỐ THÍ NGHIỆM",
-                "Khi đo, nhấn <b>P</b> hoặc nhấp vào tờ phiếu trên sổ xanh để ghi kết quả.");
+            string controls = "<b>WASD</b> di chuyển   ·   Nhấp để xem, giữ để cầm   ·   <b>E</b> dùng   ·   <b>R</b> đảo cực   ·   <b>P</b> mở phiếu";
+            if (_quest)
+            {
+                controls = QuestVRRig.HasRunningDisplay()
+                    ? "<b>Trigger</b> dùng và viết phấn   ·   <b>Grip</b> cầm   ·   <b>A</b> xem và chỉnh   ·   <b>B</b> đảo cực"
+                    : "<b>Trigger</b> (chuột trái) dùng   ·   <b>Grip</b> (G) cầm   ·   <b>A</b> (E) xem và chỉnh   ·   <b>B</b> (R) đảo cực";
+            }
+            Open("BÀI 25  ·  CẤU HÌNH THAM SỐ THÍ NGHIỆM", controls);
             ChalkboardStyle.SetRect(_card, new Vector2(.065f, .045f), new Vector2(.935f, .955f));
             ChalkboardStyle.SetRect(_title.rectTransform, new Vector2(.04f, .865f), new Vector2(.96f, .97f));
             ChalkboardStyle.SetRect(_body.rectTransform, new Vector2(.05f, .805f), new Vector2(.95f, .88f));
@@ -94,18 +107,6 @@ namespace Bai25.UI
             ChalkboardStyle.SetRect(errText.rectTransform, new Vector2(.01f, .135f), new Vector2(.99f, .255f));
 
             RefreshParamRows(errText);
-        }
-
-        private void ShowIntro()
-        {
-            Open("KHTN 8  ·  BÀI 25\nĐO CƯỜNG ĐỘ DÒNG ĐIỆN VÀ HIỆU ĐIỆN THẾ",
-                "Chào các em! Hôm nay chúng ta sẽ lắp mạch theo hướng dẫn, tự đo và ghi kết quả, rồi tìm lỗi trong bốn mạch điện.\n\n" +
-                "<b>WASD</b>  Di chuyển     <b>Chuột</b>  Nhìn quanh     <b>Tab</b>  Bật/tắt con trỏ\n" +
-                "<b>E</b>  Tương tác     <b>R</b>  Xoay cực     <b>P</b>  Mở phiếu kết quả\n\n" +
-                "Giữ chuột trái để kéo và thả dụng cụ. Ngắm vào biến trở rồi kéo ngang để chỉnh điện trở.\n" +
-                "Giữ nguyên điện áp và biến trở khi so sánh A(1) với A(2).", intro: true);
-            AddButton("Bắt đầu tiết học", ChalkboardStyle.AccentGreen, new Vector2(0.32f, 0.06f),
-                new Vector2(0.68f, 0.24f), _sim.StartClass, 21);
         }
 
         private void RefreshParamRows(TMP_Text errText)
@@ -263,7 +264,7 @@ namespace Bai25.UI
                 "Trong mạch nối tiếp, I như nhau tại mọi điểm. Khi K đóng, U nguồn = U đèn + U biến trở. Nếu biến trở ở 0 Ω thì U đèn = U nguồn.");
 
             TMP_Text detail = _style.CreateText("StepsList", _contentArea,
-                "Đối chiếu 2 sơ đồ mạch mẫu bên dưới. Bấm \"Lời giải từng bước\" để xem chi tiết hoặc đóng bảng và nhấn P để xem phiếu.",
+                "Đối chiếu 2 sơ đồ mạch mẫu bên dưới. Bấm \"Lời giải từng bước\" để xem chi tiết hoặc đóng bảng và mở phiếu kết quả.",
                 13.5f, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.TopLeft);
             ChalkboardStyle.SetRect(detail.rectTransform, new Vector2(0.04f, 0.80f), new Vector2(0.96f, 0.96f));
 
@@ -328,7 +329,7 @@ namespace Bai25.UI
             detail.text = sb.Length > 0 ? sb.ToString() : "Chưa có ô nào được ghi (bạn đã nhảy nhanh qua chặng).";
         }
 
-        private void Open(string title, string body, bool intro = false)
+        private void Open(string title, string body)
         {
             ClearChildren(_contentArea, keepName: null);
             _root.SetActive(true);
@@ -338,11 +339,10 @@ namespace Bai25.UI
             ChalkboardStyle.SetRect(_card, new Vector2(.16f, .11f), new Vector2(.84f, .89f));
             ChalkboardStyle.SetRect(_contentArea, new Vector2(.04f, .05f), new Vector2(.96f, .64f));
             _body.alignment = TextAlignmentOptions.TopLeft;
-            _title.fontSize = intro ? 25 : 21;
-            _body.fontSize = intro ? 20 : 15.5f;
-            ChalkboardStyle.SetRect(_title.rectTransform, new Vector2(.05f, intro ? .79f : .86f), new Vector2(.95f, .95f));
-            ChalkboardStyle.SetRect(_body.rectTransform, intro ? new Vector2(.07f, .21f) : new Vector2(.06f, .66f),
-                intro ? new Vector2(.93f, .75f) : new Vector2(.94f, .84f));
+            _title.fontSize = 21;
+            _body.fontSize = 15.5f;
+            ChalkboardStyle.SetRect(_title.rectTransform, new Vector2(.05f, .86f), new Vector2(.95f, .95f));
+            ChalkboardStyle.SetRect(_body.rectTransform, new Vector2(.06f, .66f), new Vector2(.94f, .84f));
             _title.text = title;
             _body.text = body;
         }

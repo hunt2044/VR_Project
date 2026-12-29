@@ -11,7 +11,7 @@ namespace Bai25.Audio
     {
         private AudioSource _source;
         private LabBenchController _bench;
-        private PlayerInteractor _interactor;
+        private LabInteractor _interactor;
         private Lesson25Simulation _sim;
 
         private AudioClip _clickClip;
@@ -20,7 +20,7 @@ namespace Bai25.Audio
         private AudioClip _stageClip;
         private bool _muted;
 
-        public void Initialize(LabBenchController bench, PlayerInteractor interactor)
+        public void Initialize(LabBenchController bench, LabInteractor interactor)
         {
             _bench = bench;
             _interactor = interactor;

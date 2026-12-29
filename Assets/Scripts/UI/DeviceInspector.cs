@@ -33,33 +33,45 @@ namespace Bai25.UI
         private static readonly decimal[] Volts = { 1.5m, 3m, 6m };
         private static readonly decimal[] Ohms = { 0m, 12m, 48m };
         private int _closedFrame = -1;
+        private bool _worldSpace;
+
+        internal Transform ActiveDialog => _target != null ? _overlay.transform : null;
 
         public bool BlocksInput => _target != null || _closedFrame == Time.frameCount;
         private decimal Maximum => _source != null ? LessonParams.MaxBatteryVolts : CircuitMath.MaxRheostatOhms;
         private decimal Value => _source != null ? (decimal)_source.Voltage : _bench.RheostatOhms;
 
-        public void Initialize(Camera world, LabBenchController bench, CrosshairHUD hud, FirstPersonController player)
+        public void Initialize(Camera world, LabBenchController bench, CrosshairHUD hud, FirstPersonController player, bool worldSpace = false)
         {
             _bench = bench;
             _hud = hud;
             _player = player;
+            _worldSpace = worldSpace;
             _overlay = new GameObject("Device inspector", typeof(RectTransform));
             _overlay.SetActive(false);
-            var canvas = _overlay.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 20;
-            var scaler = _overlay.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1160, 740);
-            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
-            _overlay.AddComponent<GraphicRaycaster>();
-
-            var backdrop = Fill<RawImage>(_overlay.transform, "Room", Color.white);
+            RawImage backdrop = null;
+            if (worldSpace)
+            {
+                _overlay.transform.SetParent(hud.transform, false);
+                ChalkboardStyle.SetRect((RectTransform)_overlay.transform, Vector2.zero, Vector2.one);
+            }
+            else
+            {
+                var canvas = _overlay.AddComponent<Canvas>();
+                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                canvas.sortingOrder = 20;
+                var scaler = _overlay.AddComponent<CanvasScaler>();
+                scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+                scaler.referenceResolution = new Vector2(1160, 740);
+                scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+                _overlay.AddComponent<GraphicRaycaster>();
+                backdrop = Fill<RawImage>(_overlay.transform, "Room", Color.white);
+            }
             Fill<Image>(_overlay.transform, "Shade", new Color(0.01f, 0.04f, 0.09f, 0.67f));
             var panel = Box(_overlay.transform, "Panel", 0, 0, 980, 616);
             panel.gameObject.AddComponent<Image>().color = Ink;
             _title = Label(panel, "", -92, 255, 712, 58, 36, Color.white, true);
-            Action(panel, "Đóng  (Esc)", 373, 255, 154, Close);
+            Action(panel, worldSpace ? "Đóng" : "Đóng  (Esc)", 373, 255, 154, Close);
             var model = Box(panel, "Model", -232, 57, 432, 288).gameObject.AddComponent<RawImage>();
             _preview = new DevicePreview(world, backdrop, model);
             _description = Label(panel, "", -232, -163, 432, 128, 21, Color.white);
@@ -74,12 +86,23 @@ namespace Bai25.UI
             _editor = Box(panel, "Adjustment", 235, -150, 428, 180);
             _setting = Label(_editor, "", -95, 61, 236, 48, 22, Color.white, true);
             _field = Number(_editor);
-            _field.onEndEdit.AddListener(Edit);
             _unit = Label(_editor, "", 194, 61, 36, 48, 24, Mint, true);
-            _slider = Range(_editor);
-            _slider.onValueChanged.AddListener(ticks => Set((decimal)ticks / 10m));
-            Action(_editor, "−", -189, 0, 48, () => Set(Value - 0.1m));
-            Action(_editor, "+", 189, 0, 48, () => Set(Value + 0.1m));
+            if (worldSpace)
+            {
+                _field.readOnly = true;
+                Action(_editor, "− 1", -162, 0, 96, () => Set(Value - 1m));
+                Action(_editor, "− 0,1", -54, 0, 96, () => Set(Value - .1m));
+                Action(_editor, "+ 0,1", 54, 0, 96, () => Set(Value + .1m));
+                Action(_editor, "+ 1", 162, 0, 96, () => Set(Value + 1m));
+            }
+            else
+            {
+                _field.onEndEdit.AddListener(Edit);
+                _slider = Range(_editor);
+                _slider.onValueChanged.AddListener(ticks => Set((decimal)ticks / 10m));
+                Action(_editor, "−", -189, 0, 48, () => Set(Value - 0.1m));
+                Action(_editor, "+", 189, 0, 48, () => Set(Value + 0.1m));
+            }
             for (int i = 0; i < _presets.Length; ++i)
             {
                 int index = i;
@@ -100,10 +123,14 @@ namespace Bai25.UI
             if (_target != null) return;
             _target = target;
             _source = target.GetComponent<BatteryItem>();
+            if (_player.TryGetComponent(out Bai25.VR.VRClassroomProps room)) room.PauseInteractions();
             _player.Inspecting = true;
             _hud.SetInspecting(true);
-            Cursor.lockState = CursorLockMode.None;
-            Cursor.visible = true;
+            if (!_worldSpace)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
             _overlay.SetActive(true);
             _preview.Show(target);
 
@@ -115,8 +142,11 @@ namespace Bai25.UI
             _hint.enabled = !adjustable;
             if (adjustable)
             {
-                _slider.SetValueWithoutNotify(0);
-                _slider.maxValue = (float)Maximum * 10;
+                if (_slider != null)
+                {
+                    _slider.SetValueWithoutNotify(0);
+                    _slider.maxValue = (float)Maximum * 10;
+                }
                 _unit.text = _source != null ? "V" : "Ω";
                 _setting.text = _source != null ? "Điện áp nguồn" : "Điện trở";
                 for (int i = 0; i < _presets.Length; ++i)
@@ -185,7 +215,7 @@ namespace Bai25.UI
             string lamp = LessonFormat.Ohms(settings.LampResistanceOhms);
             _formula.text = $"I = U / ({lamp} Ω + R)\nNguồn {source}    ·    R = {resistance}";
             _state.text = loose ? (_bench.IsSwitchClosed ? "Mở K để thay nguồn. Số đo thuộc mạch đang lắp." : "Nguồn này chưa lắp vào mạch.")
-                : _bench.ActiveBattery == null ? "Chưa lắp nguồn. Ngắm vào pin và nhấn E."
+                : _bench.ActiveBattery == null ? "Chưa lắp nguồn. Chọn một pin để lắp vào mạch."
                 : !board.HasLamp ? "Chưa lắp bóng đèn. Mở K trước khi lắp."
                 : !_bench.IsComplete ? "Cần lắp đủ hai ô A. Mở K trước khi lắp."
                 : !_bench.IsSwitchClosed ? "K đang mở. Đóng K để có dòng điện."
@@ -193,7 +223,7 @@ namespace Bai25.UI
 
             if (_editor.gameObject.activeSelf)
             {
-                _slider.SetValueWithoutNotify((float)Value * 10);
+                if (_slider != null) _slider.SetValueWithoutNotify((float)Value * 10);
                 _field.SetTextWithoutNotify(Value.ToString("0.0", Vi));
             }
             else
@@ -205,7 +235,7 @@ namespace Bai25.UI
                     LabDeviceKind.Voltmeter when board.VoltmeterAtLamp => "Vôn kế đang đo hai đầu đèn. Khi tăng biến trở, điện áp trên đèn giảm.",
                     LabDeviceKind.Voltmeter => "Đặt vôn kế vào ô V • NGUỒN hoặc V • ĐÈN để đo hiệu điện thế.",
                     LabDeviceKind.Lamp => $"U đèn = I × {lamp} Ω\nĐèn sáng tối đa ở {LessonFormat.Amps(settings.RatedLampCurrent)} A.",
-                    LabDeviceKind.Switch => "Mở K trước khi thay nguồn hoặc di chuyển dụng cụ. Có thể nhấn E khi ngắm vào công tắc.",
+                    LabDeviceKind.Switch => "Mở K trước khi thay nguồn hoặc di chuyển dụng cụ.",
                     _ => "Để đo điện áp đèn mà không dùng ampe kế, hãy lắp một dây nối vào mỗi ô A."
                 };
             }
@@ -225,6 +255,7 @@ namespace Bai25.UI
 
         private string Explanation(LabDeviceKind kind) => kind switch
         {
+            LabDeviceKind.Battery when _worldSpace => $"Chọn mức điện áp hoặc dùng các nút − và + để chỉnh từ 0 đến {LessonFormat.Volts(Maximum)} V. Khi điện trở không đổi, tăng gấp đôi điện áp sẽ tăng gấp đôi dòng điện.",
             LabDeviceKind.Battery => $"Chỉnh nguồn từ 0 đến {LessonFormat.Volts(Maximum)} V bằng thanh trượt hoặc ô nhập số. Khi điện trở không đổi, tăng gấp đôi điện áp sẽ tăng gấp đôi dòng điện.",
             LabDeviceKind.Rheostat => "Biến trở mắc nối tiếp với đèn. Tăng điện trở từ 0 đến 48 Ω sẽ làm dòng điện giảm và đèn tối dần khi mạch kín.",
             LabDeviceKind.Switch => "Công tắc nối hoặc ngắt đường đi của dòng điện. Đóng K để dòng điện chạy qua khi mạch đã lắp đủ.",
@@ -254,7 +285,7 @@ namespace Bai25.UI
             _overlay.SetActive(false);
             _hud.SetInspecting(false);
             _player.Inspecting = false;
-            _player.CaptureCursor();
+            if (!_worldSpace) _player.CaptureCursor();
         }
 
         private void OnDisable()

@@ -29,6 +29,10 @@ namespace Bai25.VR
         private float _simYaw;
         private float _simPitch = 10f;
         private Vector2 _simHandOffset;
+        private Ray? _simulatorRay;
+
+        internal Vector3 LaserOrigin => _rightHand.TransformPoint(new Vector3(0f, 0.004f, 0.095f));
+        internal Ray InteractionRay => _simulatorRay ?? new Ray(LaserOrigin, _rightHand.forward);
 
         private bool _prevTrigger;
         private bool _prevGrip;
@@ -42,6 +46,7 @@ namespace Bai25.VR
         public VRHandModel LeftHandModel => _leftHandModel;
         public Camera RigCamera => _mainCamera;
         public bool IsRealHeadsetActive => _isXrActive;
+        internal TrackingOriginModeFlags? TrackedOrigin { get; private set; }
 
         public bool TriggerHeld { get; private set; }
         public bool TriggerDown { get; private set; }
@@ -52,8 +57,13 @@ namespace Bai25.VR
         public bool SecondaryBDown { get; private set; }
         public bool MenuDown { get; private set; }
 
+        private VRWristNotebook _dialogs;
+        internal void BindDialogs(VRWristNotebook dialogs) => _dialogs = dialogs;
+        private bool DialogOpen => _dialogs != null && _dialogs.HasDialog;
+
         private void Awake()
         {
+            if (!enabled) return;
             _cc = GetComponent<CharacterController>();
             if (_cc == null)
             {
@@ -87,30 +97,33 @@ namespace Bai25.VR
         private void Start()
         {
             RefreshXrActiveState();
-            _cameraOffset.localPosition = new Vector3(0f, _isXrActive ? 0f : standingEyeHeight, 0f);
+            _cameraOffset.localPosition = Vector3.up * standingEyeHeight;
         }
 
         private void Update()
         {
-            bool wasActive = _isXrActive;
             RefreshXrActiveState();
-            if (wasActive != _isXrActive)
-                _cameraOffset.localPosition = Vector3.up * (_isXrActive ? 0f : standingEyeHeight);
-            if (_isXrActive) UpdateRealQuestInput();
+            if (_isXrActive)
+            {
+                _simulatorRay = null;
+                UpdateRealQuestInput();
+            }
             else UpdateDesktopSimulatorInput();
         }
 
-        private void RefreshXrActiveState()
+        private void OnDisable() => _simulatorRay = null;
+
+        private static readonly List<XRDisplaySubsystem> Displays = new List<XRDisplaySubsystem>();
+
+        internal static bool HasRunningDisplay()
         {
-            var displays = new List<XRDisplaySubsystem>();
-            SubsystemManager.GetSubsystems(displays);
-            bool running = false;
-            for (int i = 0; i < displays.Count; i++)
-            {
-                if (displays[i].running) { running = true; break; }
-            }
-            _isXrActive = running;
+            SubsystemManager.GetSubsystems(Displays);
+            foreach (var display in Displays)
+                if (display.running) return true;
+            return false;
         }
+
+        private void RefreshXrActiveState() => _isXrActive = HasRunningDisplay();
 
         private void UpdateRealQuestInput()
         {
@@ -118,10 +131,21 @@ namespace Bai25.VR
             XRInputDevice left = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
             XRInputDevice right = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
 
-            if (head.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 hPos) && _mainCamera != null)
-                _mainCamera.transform.localPosition = hPos;
-            if (head.TryGetFeatureValue(CommonUsages.deviceRotation, out Quaternion hRot) && _mainCamera != null)
-                _mainCamera.transform.localRotation = hRot;
+            if (head.isValid && _mainCamera != null &&
+                (!head.TryGetFeatureValue(CommonUsages.isTracked, out bool tracked) || tracked) &&
+                head.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 hPos) &&
+                head.TryGetFeatureValue(CommonUsages.deviceRotation, out Quaternion hRot))
+            {
+                // Floor poses already include the wearer's height. Device poses are eye-relative.
+                var origin = head.subsystem?.GetTrackingOriginMode() ?? TrackingOriginModeFlags.Unknown;
+                if (TrackedOrigin != origin)
+                {
+                    TrackedOrigin = origin;
+                    bool needsHeight = origin is TrackingOriginModeFlags.Device or TrackingOriginModeFlags.Unbounded;
+                    _cameraOffset.localPosition = needsHeight ? Vector3.up * standingEyeHeight : Vector3.zero;
+                }
+                _mainCamera.transform.SetLocalPositionAndRotation(hPos, hRot);
+            }
 
             UpdateTrackedHand(left, _leftHand, new Vector3(-0.24f, -0.26f, 0.36f));
             UpdateTrackedHand(right, _rightHand, new Vector3(0.24f, -0.24f, 0.38f));
@@ -162,7 +186,8 @@ namespace Bai25.VR
 
         private void UpdateDesktopSimulatorInput()
         {
-            _cameraOffset.localPosition = new Vector3(0f, standingEyeHeight, 0f);
+            TrackedOrigin = null;
+            _cameraOffset.localPosition = Vector3.up * standingEyeHeight;
             Vector2 move = Vector2.zero;
             float turnX = 0f;
             bool trig = false, grip = false, btnA = false, btnB = false, menu = false;
@@ -194,10 +219,7 @@ namespace Bai25.VR
                 }
                 else
                 {
-                    Vector2 mp = ms.position.ReadValue();
-                    float nx = Screen.width > 0 ? (mp.x / Screen.width - 0.5f) * 2f : 0f;
-                    float ny = Screen.height > 0 ? (mp.y / Screen.height - 0.5f) * 2f : 0f;
-                    _simHandOffset = new Vector2(Mathf.Clamp(nx, -1f, 1f), Mathf.Clamp(ny, -1f, 1f));
+                    UpdatePointer(ms.position.ReadValue());
                 }
                 if (ms.middleButton.isPressed) grip = true;
             }
@@ -216,6 +238,7 @@ namespace Bai25.VR
                 _simYaw += Input.GetAxis("Mouse X") * 2.5f;
                 _simPitch = Mathf.Clamp(_simPitch - Input.GetAxis("Mouse Y") * 2.5f, -65f, 70f);
             }
+            else UpdatePointer(Input.mousePosition);
 #endif
 
             transform.rotation = Quaternion.Euler(0f, _simYaw, 0f);
@@ -236,15 +259,26 @@ namespace Bai25.VR
 
                 Vector3 rLocal = new Vector3(0.24f + _simHandOffset.x * 0.14f, -0.21f + _simHandOffset.y * 0.10f, 0.45f);
                 _rightHand.position = cam.TransformPoint(rLocal);
-                _rightHand.rotation = cam.rotation * Quaternion.Euler(-_simHandOffset.y * 28f, _simHandOffset.x * 32f, 0f);
+                // Project the actual cursor so every button and device is reachable regardless of aspect ratio.
+                // The visible laser still starts on the hand, like a tracked controller.
+                Ray pointer = _mainCamera.ViewportPointToRay((_simHandOffset + Vector2.one) * .5f);
+                _simulatorRay = pointer;
+                _rightHand.rotation = Quaternion.LookRotation(pointer.GetPoint(1.45f) - _rightHand.position, cam.up);
             }
 
             ApplyButtonEdges(trig, grip, btnA, btnB, menu);
         }
 
+        private void UpdatePointer(Vector2 position)
+        {
+            if (_mainCamera == null) return;
+            Vector3 view = _mainCamera.ScreenToViewportPoint(position);
+            _simHandOffset = new Vector2(Mathf.Clamp01(view.x), Mathf.Clamp01(view.y)) * 2f - Vector2.one;
+        }
+
         private void MoveRig(Vector2 axis)
         {
-            if (_cc == null || _mainCamera == null) return;
+            if (DialogOpen || _cc == null || _mainCamera == null) return;
             Vector3 fwd = _mainCamera.transform.forward;
             fwd.y = 0f;
             if (fwd.sqrMagnitude > 0.001f) fwd.Normalize();
@@ -259,6 +293,7 @@ namespace Bai25.VR
 
         private void HandleSnapTurn(float turnX)
         {
+            if (DialogOpen) return;
             if (Mathf.Abs(turnX) > 0.65f)
             {
                 if (_snapTurnReady)

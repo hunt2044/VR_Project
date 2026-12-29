@@ -5,14 +5,6 @@ using UnityEngine;
 
 namespace Bai25.VR
 {
-    public enum ClassroomPhase
-    {
-        Tutorial,
-        FreeExplore,
-        ClassFocused,
-        AfterClassFree
-    }
-
     public sealed class VRClassroomProps : MonoBehaviour
     {
         private readonly HashSet<ClassroomPropKind> _discovered = new HashSet<ClassroomPropKind>();
@@ -31,8 +23,6 @@ namespace Bai25.VR
         private Transform _blindsLeft;
         private Transform _blindsRight;
         private readonly List<Transform> _blindSlats = new List<Transform>();
-        private Transform _benchCover;
-        private Vector3 _benchCoverHome;
         private Transform _spareBatteryLid;
         private Light _deskLampLight;
         private Renderer _deskLampBulb;
@@ -51,11 +41,10 @@ namespace Bai25.VR
         private Color _baseAmbGnd;
 
         // Blackboard smooth chalk drawing
-        private Renderer _chalkSurface;
+        private Material _chalkMaterial;
         private Texture2D _chalkTex;
         private Color32[] _chalkCleanPixels;
-        private bool _hasLastUv;
-        private Vector2 _lastDrawUv;
+        private Vector2Int? _lastChalkPixel;
 
         // Ballistic paper toss
         private GameObject _paperBall;
@@ -79,15 +68,11 @@ namespace Bai25.VR
         private bool _spareBoxOpen;
         private float _spareLidAngle;
         private float _globeSpinSpeed;
-        private float _coverSlideProgress;
-        private bool _coverHiding;
+        private static readonly float[] FanSpeeds = { 0f, 150f, 270f, 410f };
 
-        public ClassroomPhase Phase { get; private set; } = ClassroomPhase.FreeExplore;
         public int DiscoveredCount => _discovered.Count;
         public const int TotalDiscoverableProps = 10;
-        public bool IsBenchUnlocked => Phase == ClassroomPhase.ClassFocused || Phase == ClassroomPhase.AfterClassFree;
-
-        public event Action PhaseChanged;
+        public event Action ResultSheetRequested;
         public event Action DiscoveryUpdated;
         public event Action<string> PropFeedback;
 
@@ -125,6 +110,7 @@ namespace Bai25.VR
         {
             if (_bench != null && _bench.Lesson != null)
                 _bench.Lesson.StageChanged -= OnLessonStageChanged;
+            if (_chalkMaterial != null) Destroy(_chalkMaterial);
             if (_chalkTex != null) Destroy(_chalkTex);
             if (_chimeClip != null) Destroy(_chimeClip);
             if (_clickClip != null) Destroy(_clickClip);
@@ -132,57 +118,26 @@ namespace Bai25.VR
             if (_fanHumSource != null && _fanHumSource.clip != null) Destroy(_fanHumSource.clip);
         }
 
-        public void CompleteTutorial()
+        internal bool HasChalkStroke => _lastChalkPixel.HasValue;
+        public void EndChalkStroke() => _lastChalkPixel = null;
+
+        public void PauseInteractions()
         {
-            Phase = ClassroomPhase.FreeExplore;
-            PhaseChanged?.Invoke();
-            Notify("Em hãy tự do khám phá phòng học! Khi sẵn sàng thực hành, mở tấm phủ bàn thí nghiệm hoặc cầm Phiếu thực hành.");
+            EndChalkStroke();
+            foreach (var book in _books)
+                if (book != null) book.CloseBook();
         }
-
-        public void StartFocusedClass()
-        {
-            if (Phase == ClassroomPhase.ClassFocused) return;
-            Phase = ClassroomPhase.ClassFocused;
-            if (_chimeClip != null && _sfx != null) _sfx.PlayOneShot(_chimeClip, 0.65f);
-
-            _coverHiding = true;
-            foreach (var b in _books) b?.CloseBook();
-
-            ApplyLightingState();
-            if (_bench != null && _bench.Lesson != null && _bench.Lesson.Stage == LessonStage.EnterClass)
-            {
-                _bench.Lesson.StartClass();
-            }
-
-            PhaseChanged?.Invoke();
-            Notify("Bắt đầu tiết thực hành Bài 25! Bàn thí nghiệm đã mở, mời em chọn tham số thí nghiệm.");
-        }
-
-        public void EndChalkStroke() => _hasLastUv = false;
 
         private void OnLessonStageChanged()
         {
-            if (_bench != null && _bench.Lesson != null && _bench.Lesson.Stage == LessonStage.Results &&
-                Phase == ClassroomPhase.ClassFocused)
-            {
-                Phase = ClassroomPhase.AfterClassFree;
-                ApplyLightingState();
-                PhaseChanged?.Invoke();
-                Notify("Đã hoàn thành Bài 25! Cả phòng thí nghiệm đã mở tự do trở lại.");
-            }
+            if (_bench.Lesson.Stage == LessonStage.Stage1Guided && _chimeClip != null)
+                _sfx.PlayOneShot(_chimeClip, 0.65f);
+            ApplyLightingState();
         }
 
         public bool InteractWithProp(VRPropInteractable prop, RaycastHit hit)
         {
             if (prop == null) return false;
-
-            if (Phase == ClassroomPhase.ClassFocused && !prop.AllowDuringClass &&
-                prop.PropKind != ClassroomPropKind.ClassBell &&
-                prop.PropKind != ClassroomPropKind.TextbookKHTN8)
-            {
-                Notify("Đang trong giờ thực hành — hoàn thành xong bài đo sẽ mở khóa lại đồ vật này.");
-                return false;
-            }
 
             ClassroomPropKind key = prop.PropKind == ClassroomPropKind.BlackboardEraser
                 ? ClassroomPropKind.BlackboardDrawSurface
@@ -259,15 +214,8 @@ namespace Bai25.VR
                     LaunchPaperBall();
                     return true;
 
-                case ClassroomPropKind.ClassBell:
-                    if (Phase == ClassroomPhase.FreeExplore || Phase == ClassroomPhase.Tutorial)
-                    {
-                        StartFocusedClass();
-                    }
-                    else
-                    {
-                        Notify("Tiết thực hành Bài 25 đang diễn ra tại bàn thí nghiệm.");
-                    }
+                case ClassroomPropKind.ResultSheet:
+                    ResultSheetRequested?.Invoke();
                     return true;
             }
             return false;
@@ -279,14 +227,13 @@ namespace Bai25.VR
             UpdateFanPhysics(dt);
             UpdateSwitchAndBlinds(dt);
             UpdateDeskLampAndBox(dt);
-            UpdateGlobeAndCover(dt);
+            UpdateGlobe(dt);
             UpdatePaperBall(dt);
         }
 
         private void UpdateFanPhysics(float dt)
         {
-            float[] targetDegPerSec = { 0f, 150f, 270f, 410f };
-            float target = targetDegPerSec[_fanSpeedLevel];
+            float target = FanSpeeds[_fanSpeedLevel];
             float accel = target > _fanCurrentDegPerSec ? 115f : 58f; // Realistic spin-up & coast-down inertia
             _fanCurrentDegPerSec = Mathf.MoveTowards(_fanCurrentDegPerSec, target, accel * dt);
 
@@ -350,22 +297,13 @@ namespace Bai25.VR
             }
         }
 
-        private void UpdateGlobeAndCover(float dt)
+        private void UpdateGlobe(float dt)
         {
             if (_globeSphere != null && _globeSpinSpeed > 0.1f)
             {
                 _globeSphere.Rotate(Vector3.up, _globeSpinSpeed * dt, Space.Self);
                 _globeSpinSpeed *= Mathf.Exp(-0.85f * dt); // Natural bearing friction decay
                 if (_globeSpinSpeed < 0.25f) _globeSpinSpeed = 0f;
-            }
-
-            if (_coverHiding && _benchCover != null && _benchCover.gameObject.activeSelf)
-            {
-                _coverSlideProgress += dt * 1.8f;
-                float ease = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(_coverSlideProgress));
-                _benchCover.position = _benchCoverHome + Vector3.up * (ease * 0.24f) + Vector3.forward * (ease * 0.35f);
-                _benchCover.localScale = Vector3.Lerp(Vector3.one, new Vector3(0.95f, 0.05f, 0.15f), ease);
-                if (_coverSlideProgress >= 1f) _benchCover.gameObject.SetActive(false);
             }
         }
 
@@ -400,7 +338,7 @@ namespace Bai25.VR
 
         private void ApplyLightingState()
         {
-            bool focused = Phase == ClassroomPhase.ClassFocused;
+            bool focused = _bench != null && _bench.Lesson.Stage != LessonStage.Results;
             float ceilFactor = !_lightsOn ? 0f : (focused ? 0.50f : 1.0f);
             float sunFactor = _blindsClosed ? 0.12f : 1.0f;
 
@@ -462,8 +400,6 @@ namespace Bai25.VR
             CollectBlindSlats(_blindsLeft);
             CollectBlindSlats(_blindsRight);
 
-            _benchCover = GameObject.Find("Prop_LabBenchCover")?.transform;
-            if (_benchCover != null) _benchCoverHome = _benchCover.position;
             _spareBatteryLid = GameObject.Find("Prop_BatteryBox_Lid")?.transform;
 
             _books.Clear();
@@ -517,9 +453,7 @@ namespace Bai25.VR
         private void InitDrawableBlackboard()
         {
             GameObject go = GameObject.Find("Prop_ChalkDrawSurface");
-            if (go == null) return;
-            _chalkSurface = go.GetComponent<Renderer>();
-            if (_chalkSurface == null) return;
+            if (go == null || !go.TryGetComponent(out Renderer surface)) return;
 
             _chalkTex = new Texture2D(512, 256, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
             _chalkCleanPixels = new Color32[512 * 256];
@@ -532,7 +466,8 @@ namespace Bai25.VR
             var mat = new Material(lit) { mainTexture = _chalkTex };
             if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", _chalkTex);
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.14f);
-            _chalkSurface.material = mat;
+            _chalkMaterial = mat;
+            surface.sharedMaterial = mat;
         }
 
         private void DrawChalkStroke(Vector2 uv)
@@ -541,24 +476,20 @@ namespace Bai25.VR
             int x1 = Mathf.Clamp(Mathf.RoundToInt(uv.x * (_chalkTex.width - 1)), 0, _chalkTex.width - 1);
             int y1 = Mathf.Clamp(Mathf.RoundToInt(uv.y * (_chalkTex.height - 1)), 0, _chalkTex.height - 1);
 
-            if (_hasLastUv && Vector2.Distance(_lastDrawUv, uv) < 0.18f)
+            // Input ends each stroke on release, loss of focus or leaving the board.
+            // Keep fast motion continuous even when there are few samples per second.
+            var current = new Vector2Int(x1, y1);
+            if (_lastChalkPixel == current) return;
+            Vector2Int previous = _lastChalkPixel ?? current;
+            int steps = Mathf.Max(Mathf.Abs(x1 - previous.x), Mathf.Abs(y1 - previous.y));
+            for (int i = 1; i < steps; i++)
             {
-                int x0 = Mathf.Clamp(Mathf.RoundToInt(_lastDrawUv.x * (_chalkTex.width - 1)), 0, _chalkTex.width - 1);
-                int y0 = Mathf.Clamp(Mathf.RoundToInt(_lastDrawUv.y * (_chalkTex.height - 1)), 0, _chalkTex.height - 1);
-                int steps = Mathf.Max(1, Mathf.Max(Mathf.Abs(x1 - x0), Mathf.Abs(y1 - y0)));
-                for (int i = 0; i <= steps; i++)
-                {
-                    float f = i / (float)steps;
-                    StampChalkDot(Mathf.RoundToInt(Mathf.Lerp(x0, x1, f)), Mathf.RoundToInt(Mathf.Lerp(y0, y1, f)));
-                }
+                float t = i / (float)steps;
+                StampChalkDot(Mathf.RoundToInt(Mathf.Lerp(previous.x, x1, t)),
+                    Mathf.RoundToInt(Mathf.Lerp(previous.y, y1, t)));
             }
-            else
-            {
-                StampChalkDot(x1, y1);
-            }
-
-            _lastDrawUv = uv;
-            _hasLastUv = true;
+            StampChalkDot(x1, y1);
+            _lastChalkPixel = current;
             _chalkTex.Apply();
         }
 
@@ -579,6 +510,7 @@ namespace Bai25.VR
 
         private void ClearChalkboard()
         {
+            EndChalkStroke();
             if (_chalkTex == null || _chalkCleanPixels == null) return;
             _chalkTex.SetPixels32(_chalkCleanPixels);
             _chalkTex.Apply();

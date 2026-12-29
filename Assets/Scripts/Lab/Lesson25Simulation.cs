@@ -58,7 +58,7 @@ namespace Bai25.Lab
         private readonly Dictionary<int, int> _quizAnswers = new Dictionary<int, int>();
 
         public LessonParams Params { get; private set; } = new LessonParams();
-        public LessonStage Stage { get; private set; } = LessonStage.EnterClass;
+        public LessonStage Stage { get; private set; } = LessonStage.ConfigureParams;
         public bool AreParamsLocked => Stage >= LessonStage.Stage1Guided;
         public LiveCircuitEvaluation LatestEvaluation { get; private set; }
 
@@ -90,10 +90,7 @@ namespace Bai25.Lab
 
         public void ResetAll(float currentTimeSeconds = 0f)
         {
-            ResetProgress(currentTimeSeconds);
-            Stage = LessonStage.EnterClass;
-            RebuildPresetsAndQuiz(shuffleQuiz: true);
-            StageChanged?.Invoke();
+            Replay(false, currentTimeSeconds);
         }
 
         public void Replay(bool keepParams, float currentTimeSeconds = 0f)
@@ -101,13 +98,6 @@ namespace Bai25.Lab
             ResetProgress(currentTimeSeconds);
             Stage = keepParams ? LessonStage.Stage1Guided : LessonStage.ConfigureParams;
             RebuildPresetsAndQuiz(shuffleQuiz: true);
-            StageChanged?.Invoke();
-        }
-
-        public void StartClass()
-        {
-            if (Stage != LessonStage.EnterClass) return;
-            Stage = LessonStage.ConfigureParams;
             StageChanged?.Invoke();
         }
 
@@ -155,7 +145,6 @@ namespace Bai25.Lab
         {
             switch (Stage)
             {
-                case LessonStage.EnterClass: Stage = LessonStage.ConfigureParams; break;
                 case LessonStage.ConfigureParams: ExperimentStartTime = currentTimeSeconds; Stage = LessonStage.Stage1Guided; break;
                 case LessonStage.Stage1Guided: Stage = LessonStage.Stage2Independent; break;
                 case LessonStage.Stage2Independent: CurrentFaultIndex = 0; Stage = LessonStage.Stage3FaultFinding; break;

@@ -1,6 +1,7 @@
 using Bai25.Interaction;
 using Bai25.Lab;
 using Bai25.Player;
+using Bai25.VR;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -13,7 +14,8 @@ namespace Bai25.UI
     public sealed class LessonHUDController : MonoBehaviour
     {
         private LabBenchController _bench;
-        private PlayerInteractor _interactor;
+        private LabInteractor _interactor;
+        private VRClassroomProps _classroom;
         private FirstPersonController _player;
         private CrosshairHUD _crosshair;
         private Lesson25Simulation _sim;
@@ -39,12 +41,14 @@ namespace Bai25.UI
         private GameObject _solutionCard;
         private TMP_Text _solutionTitle, _solutionBody;
 
-        public void Initialize(LabBenchController bench, PlayerInteractor interactor, FirstPersonController player)
+        public void Initialize(LabBenchController bench, LabInteractor interactor, FirstPersonController player)
         {
             _bench = bench;
             _interactor = interactor;
             _sim = bench != null ? bench.Lesson : new Lesson25Simulation();
             _player = player;
+            if (player != null && player.TryGetComponent(out _classroom))
+                _classroom.ResultSheetRequested += OpenReport;
             if (player != null && player.enabled && player.CameraTransform != null)
                 _viewCamera = player.CameraTransform.GetComponent<Camera>();
             if (bench != null && bench.LampBulbTransform != null)
@@ -80,6 +84,7 @@ namespace Bai25.UI
 
         private void OnDestroy()
         {
+            if (_classroom != null) _classroom.ResultSheetRequested -= OpenReport;
             if (_bench != null)
             {
                 _bench.EvaluationUpdated -= OnEvaluationUpdated;
@@ -101,12 +106,14 @@ namespace Bai25.UI
             _style?.Dispose();
         }
 
+        private bool QuestControls => _interactor is QuestHandRayInteractor;
         private bool CanViewReport => _sim.Stage is LessonStage.Stage1Guided or LessonStage.Stage2Independent
             or LessonStage.Stage3FaultFinding or LessonStage.Results;
 
         private void Update()
         {
-            if (_sim == null || (_interactor != null && _interactor.IsHandlingDevice)) return;
+            if (_sim == null || QuestControls || _modals.IsOpen ||
+                (_interactor != null && _interactor.IsHandlingDevice)) return;
 #if ENABLE_INPUT_SYSTEM
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
@@ -200,7 +207,7 @@ namespace Bai25.UI
 
         private void SetFeedback(string text, Color color)
         {
-            _sheet.Feedback.text = text;
+            _sheet.Feedback.text = _interactor != null ? _interactor.FormatControls(text) : text;
             _sheet.Feedback.color = color;
         }
 
@@ -251,7 +258,8 @@ namespace Bai25.UI
 
         private void UpdateStagePromptText()
         {
-            _reportLabel.text = $"Phiếu kết quả [P]    {_sim.RecordedValues.Count}/10";
+            string shortcut = QuestControls ? "" : " [P]";
+            _reportLabel.text = $"Phiếu kết quả{shortcut}    {_sim.RecordedValues.Count}/10";
             switch (_sim.Stage)
             {
                 case LessonStage.Stage1Guided:
@@ -263,9 +271,10 @@ namespace Bai25.UI
                     break;
                 case LessonStage.Stage3FaultFinding:
                     FaultCircuitPreset preset = _sim.GetCurrentFaultPreset();
-                    _stageTitleText.text = $"Chặng 3: Tìm lỗi ({_sim.CurrentFaultIndex + 1}/4)   [H]";
+                    _stageTitleText.text = $"Chặng 3: Tìm lỗi ({_sim.CurrentFaultIndex + 1}/4)" + (QuestControls ? "" : "   [H]");
+                    string confirm = QuestControls ? "Sửa xong, chọn “Xác nhận sửa”." : "Sửa xong bấm [Tab] và xác nhận.";
                     _teacherPromptText.text = preset != null
-                        ? $"{preset.Title}\nHiện tượng: {preset.SymptomText}\nSửa xong bấm [Tab] và xác nhận."
+                        ? $"{preset.Title}\nHiện tượng: {preset.SymptomText}\n{confirm}"
                         : "Hoàn thành Chặng 3.";
                     break;
             }
@@ -334,7 +343,7 @@ namespace Bai25.UI
 
         private void OnBlackboardInteracted()
         {
-            if (_sim.Stage == LessonStage.EnterClass || _sim.Stage == LessonStage.ConfigureParams ||
+            if (_sim.Stage == LessonStage.ConfigureParams ||
                 _sim.Stage == LessonStage.Quiz || _sim.Stage == LessonStage.Results)
             {
                 _modals.ShowCurrentStage();
@@ -362,12 +371,12 @@ namespace Bai25.UI
                 if (p == null) return;
                 _hintText.text = _currentHintLevel == 1 ? $"Gợi ý 1{cost}: {p.HintLevel1}" :
                                  _currentHintLevel == 2 ? $"Gợi ý 2{cost}: Em thử nhìn kỹ {p.HintLevel2Device}." :
-                                                          $"Gợi ý 3{cost}: {p.HintLevel3Action}";
+                                                          $"Gợi ý 3{cost}: {_interactor.FormatControls(p.HintLevel3Action)}";
                 return;
             }
 
             string msg = _currentHintLevel == 1
-                ? $"Gợi ý 1{cost}: Mở K [E] trước khi đổi pin hoặc di chuyển dụng cụ. Chốt (+) luôn hướng về cực (+) pin."
+                ? $"Gợi ý 1{cost}: Mở K trước khi đổi pin hoặc di chuyển dụng cụ. Chốt (+) luôn hướng về cực (+) pin."
                 : _currentHintLevel == 2
                     ? $"Gợi ý 2{cost}: Kiểm tra dây nối đã bắc qua ô A còn lại chưa, và Vôn kế đã đặt đúng V•NGUỒN hay V•ĐÈN chưa."
                     : $"Gợi ý 3{cost}: Đóng K để đo dòng điện hoặc điện áp trên đèn. Đo điện áp nguồn ngay cả khi K mở.";
@@ -439,13 +448,17 @@ namespace Bai25.UI
             BuildFaultPanel();
             BuildSolutionCard();
             _sheet = new LessonReportSheet(_style, transform, () => CloseReport(true), OnRecordClicked,
-                _sim.ConfirmAdvanceToStage2, OnHintClicked, ReviewCell);
-            _modals = new LessonModals(_style, transform, _sim, SetModalActive);
+                _sim.ConfirmAdvanceToStage2, OnHintClicked, ReviewCell, QuestControls);
+            _modals = new LessonModals(_style, transform, _sim, SetModalActive, QuestControls);
         }
 
         private void SetModalActive(bool active)
         {
-            if (active) _solutionCard.SetActive(false);
+            if (active)
+            {
+                _solutionCard.SetActive(false);
+                _classroom?.PauseInteractions();
+            }
             if (_player != null) _player.Inspecting = active;
             _crosshair?.SetInspecting(active);
         }

@@ -1,3 +1,4 @@
+using Bai25.Lab;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -14,7 +15,7 @@ namespace Bai25.VR
         }
 
         private QuestVRRig _rig;
-        private VRClassroomProps _props;
+        private LabBenchController _bench;
         private VRWristNotebook _ui;
 
         private readonly List<MiniEventKind> _queue = new List<MiniEventKind>();
@@ -22,10 +23,10 @@ namespace Bai25.VR
         private float _nextEventTime;
         private bool _allDone;
 
-        public void Initialize(QuestVRRig rig, VRClassroomProps props, VRWristNotebook ui)
+        public void Initialize(QuestVRRig rig, LabBenchController bench, VRWristNotebook ui)
         {
             _rig = rig;
-            _props = props;
+            _bench = bench;
             _ui = ui;
 
             _queue.Clear();
@@ -49,12 +50,12 @@ namespace Bai25.VR
             bool quest = _rig != null && _rig.IsRealHeadsetActive;
             return action switch
             {
-                "interact" => quest ? "Cò Trigger tay phải" : "Click chuột trái",
-                "grab" => quest ? "Giữ nút Grip tay phải" : "Giữ phím G (hoặc chuột giữa)",
+                "interact" => quest ? "Trigger" : "chuột trái",
+                "grab" => quest ? "Giữ Grip" : "Giữ G hoặc chuột giữa",
                 "move" => quest ? "Cần gạt trái" : "W A S D",
                 "turn" => quest ? "Xoay đầu / Cần gạt phải" : "Giữ chuột phải + kéo",
-                "menu" => quest ? "Nút Menu tay trái" : "Phím Tab / M",
-                _ => quest ? "Trigger" : "Click trái"
+                "menu" => quest ? "Nút Menu tay trái" : "Phím Tab",
+                _ => quest ? "Trigger" : "chuột trái"
             };
         }
 
@@ -77,8 +78,9 @@ namespace Bai25.VR
 
         private void Update()
         {
-            if (_allDone || _props == null || _ui == null) return;
-            if (_props.Phase != ClassroomPhase.FreeExplore) return;
+            // Offer optional exploration hints only after the student has closed the results.
+            if (_allDone || _bench == null || _ui == null || _ui.HasDialog) return;
+            if (_bench.Lesson.Stage != LessonStage.Results) return;
             if (_activeEvent.HasValue || Time.unscaledTime < _nextEventTime) return;
 
             if (_queue.Count == 0)
@@ -124,7 +126,7 @@ namespace Bai25.VR
             if (_queue.Count == 0)
             {
                 _allDone = true;
-                _ui?.ShowToast("Tuyệt vời! Bạn đã làm quen hết các thao tác — khi sẵn sàng hãy mở tấm phủ bàn thí nghiệm để vào tiết!", 4.5f);
+                _ui?.ShowToast("Em đã khám phá đủ các thao tác trong phòng học!", 4.5f);
             }
         }
     }

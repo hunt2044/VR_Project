@@ -53,7 +53,7 @@ namespace Bai25.Interaction
                 LabDeviceKind.Battery => "   ·   Nhấp để chỉnh   ·   E để lắp   ·   Giữ để kéo",
                 LabDeviceKind.Switch => "   ·   Nhấp để xem   ·   E để đóng hoặc mở",
                 LabDeviceKind.Rheostat => "   ·   Giữ chuột trái và kéo ngang   ·   E để nhập số",
-                LabDeviceKind.Blackboard => "   ·   E hoặc nhấp để mở bảng bài học",
+                LabDeviceKind.Blackboard => "   ·   Giữ chuột trái để viết phấn   ·   E để xem hướng dẫn",
                 _ when canHoldWithMouse => "   ·   Nhấp để xem   ·   Giữ để kéo",
                 _ => "   ·   Nhấp để xem"
             });

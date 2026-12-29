@@ -17,7 +17,7 @@ namespace Bai25.Visuals
     public sealed class LabVisualEffects : MonoBehaviour
     {
         private LabBenchController _bench;
-        private PlayerInteractor _interactor;
+        private LabInteractor _interactor;
         private Camera _mainCamera;
 
         private SpriteRenderer _lampHalo;
@@ -44,7 +44,7 @@ namespace Bai25.Visuals
 
         private float _currentBrightness;
 
-        public void Initialize(LabBenchController bench, PlayerInteractor interactor)
+        public void Initialize(LabBenchController bench, LabInteractor interactor)
         {
             _bench = bench;
             _interactor = interactor;

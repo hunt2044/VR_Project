@@ -52,7 +52,7 @@ namespace Bai25.Editor
         {
             public Material Floor, Wall, DadoSlats, Trim, Ceiling, Glass, WindowSky;
             public Material OakWood, WalnutWood, Chrome, DarkMetal, Brass, AccentRed, BlueBook, ChalkGreen;
-            public Material TubeGlow, PlasticWhite, Poster1, Poster2, ClockDial, CoverCloth;
+            public Material TubeGlow, PlasticWhite, Poster1, Poster2, ClockDial;
             public Material LiqBlue, LiqAmber, LiqGreen, LeafGreen, Terracotta, Soil, PaperWhite;
         }
 
@@ -108,7 +108,7 @@ namespace Bai25.Editor
                 Poster1 = MakePbr("Mat_VR_Poster_25_1", lit, Color.white, 0f, 0.22f, poster1Tex, Vector2.one),
                 Poster2 = MakePbr("Mat_VR_Poster_25_2", lit, Color.white, 0f, 0.22f, poster2Tex, Vector2.one),
                 ClockDial = MakePbr("Mat_VR_ClockDial512", lit, Color.white, 0f, 0.20f, clockTex, Vector2.one),
-                CoverCloth = MakeTransparent("Mat_VR_BenchCover", lit, new Color(0.92f, 0.90f, 0.84f, 0.68f), 0.18f),
+
                 LiqBlue = MakeTransparent("Mat_VR_LiqBlue", lit, new Color(0.15f, 0.55f, 0.92f, 0.72f), 0.90f),
                 LiqAmber = MakeTransparent("Mat_VR_LiqAmber", lit, new Color(0.92f, 0.58f, 0.12f, 0.74f), 0.90f),
                 LiqGreen = MakeTransparent("Mat_VR_LiqGreen", lit, new Color(0.18f, 0.76f, 0.42f, 0.72f), 0.90f),

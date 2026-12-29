@@ -1,4 +1,6 @@
-using System.Collections;
+using Bai25.Interaction;
+using Bai25.Lab;
+using Bai25.Player;
 using Bai25.UI;
 using TMPro;
 using UnityEngine;
@@ -14,69 +16,66 @@ namespace Bai25.VR
         private LessonHUDController _lesson;
         private GameObject _keypadRoot;
         private TMP_InputField _readingInput;
-        private VRClassroomProps _classroomProps;
+        private DeviceInspector _inspector;
+        private Transform _lastDialog;
+        private Transform _head;
+        private QuestVRRig _rig;
+        private UnityEngine.XR.TrackingOriginModeFlags? _lastOrigin;
 
         public Canvas HudCanvas => hudCanvas;
 
-        public Transform ActiveDialog => isActiveAndEnabled && _lesson != null ? _lesson.ActiveDialog : null;
+        public void Configure(Canvas canvas) => hudCanvas = canvas;
 
-        public void OpenReport(Transform head)
+        public Transform ActiveDialog => !isActiveAndEnabled || _lesson == null ? null
+            : _inspector != null && _inspector.ActiveDialog != null ? _inspector.ActiveDialog : _lesson.ActiveDialog;
+
+        public void OpenReport()
         {
-            if (_lesson == null || !isActiveAndEnabled) return;
-            _lesson.OpenReport();
-            if (_lesson.Report.IsOpen) ToggleOrRecenter(head);
+            if (ActiveDialog == null) _lesson?.OpenReport();
         }
 
-        private IEnumerator Start()
+        public void OpenInspector(InteractableObject device)
         {
-            yield return null;
+            if (ActiveDialog == null && _inspector != null)
+                _inspector.Open(device);
+        }
 
-            if (hudCanvas == null)
-            {
-                var crosshair = FindAnyObjectByType<CrosshairHUD>();
-                if (crosshair != null) hudCanvas = crosshair.GetComponent<Canvas>();
-            }
-            if (hudCanvas == null) yield break;
-
-            _lesson = hudCanvas.GetComponent<LessonHUDController>();
+        // Build the keypad only after the shared lesson UI has created its report.
+        internal void Initialize(LessonHUDController lesson, LabBenchController bench, FirstPersonController player)
+        {
+            _lesson = lesson;
+            _rig = player.GetComponent<QuestVRRig>();
+            var camera = player.GetComponentInChildren<Camera>();
+            _head = camera.transform;
             ConvertToWorldSpaceBoard();
             BuildVrNumpad();
-
-            _classroomProps = FindAnyObjectByType<VRClassroomProps>();
-            if (_classroomProps != null)
-            {
-                _classroomProps.PhaseChanged += SyncVisibilityWithPhase;
-                SyncVisibilityWithPhase();
-            }
+            _inspector = gameObject.AddComponent<DeviceInspector>();
+            _inspector.Initialize(camera, bench, hudCanvas.GetComponent<CrosshairHUD>(), player, worldSpace: true);
+            PositionDialog();
         }
 
-        private void OnDestroy()
+        private void PositionDialog()
         {
-            if (_classroomProps != null)
-            {
-                _classroomProps.PhaseChanged -= SyncVisibilityWithPhase;
-            }
-        }
-
-        private void SyncVisibilityWithPhase()
-        {
-            if (hudCanvas == null || _classroomProps == null) return;
-            bool show = _classroomProps.IsBenchUnlocked;
-            hudCanvas.gameObject.SetActive(show);
-            if (show)
-            {
-                PlaceAboveLabBench();
-            }
+            Transform dialog = ActiveDialog;
+            // OpenXR can supply its first head pose after the configuration card has opened.
+            // Re-anchor it once on acquiring tracking, then keep it stationary as the head moves.
+            var origin = _rig != null ? _rig.TrackedOrigin : null;
+            if (dialog == _lastDialog && origin == _lastOrigin) return;
+            _lastOrigin = origin;
+            _lastDialog = dialog;
+            if (dialog == null) PlaceAboveLabBench();
+            else ToggleOrRecenter(_head);
         }
 
         private void ConvertToWorldSpaceBoard()
         {
             hudCanvas.renderMode = RenderMode.WorldSpace;
-            hudCanvas.worldCamera = Camera.main;
+            hudCanvas.worldCamera = _head.GetComponent<Camera>();
+            // Only the controller ray should submit buttons, even with a mouse in the simulator.
+            if (hudCanvas.TryGetComponent<GraphicRaycaster>(out var raycaster)) raycaster.enabled = false;
 
             RectTransform rt = hudCanvas.GetComponent<RectTransform>();
             rt.sizeDelta = new Vector2(1280f, 800f);
-            rt.localScale = Vector3.one * boardScale;
             PlaceAboveLabBench();
 
             Transform dot = hudCanvas.transform.Find("CrosshairDot");
@@ -90,30 +89,50 @@ namespace Bai25.VR
         {
             if (hudCanvas == null) return;
             RectTransform rt = hudCanvas.GetComponent<RectTransform>();
+            rt.localScale = Vector3.one * boardScale;
             rt.position = new Vector3(0.05f, 1.62f, 1.18f);
             rt.rotation = Quaternion.Euler(5f, 0f, 0f);
         }
 
         public void ToggleOrRecenter(Transform head)
         {
-            if (hudCanvas == null || head == null || (_classroomProps != null && !_classroomProps.IsBenchUnlocked)) return;
+            if (hudCanvas == null || head == null) return;
             if (!hudCanvas.gameObject.activeSelf)
             {
                 hudCanvas.gameObject.SetActive(true);
             }
 
-            Vector3 fwd = head.forward;
-            fwd.y = 0f;
-            if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
-            fwd.Normalize();
+            PlacePanel(head, hudCanvas.GetComponent<RectTransform>(), 1.45f, boardScale);
+        }
 
-            hudCanvas.transform.position = head.position + fwd * 1.45f + Vector3.down * 0.05f;
-            hudCanvas.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
+        internal static void PlacePanel(Transform head, RectTransform panel, float distance, float scale)
+        {
+            Vector3 forward = Vector3.ProjectOnPlane(head.forward, Vector3.up);
+            if (forward.sqrMagnitude < 0.001f) forward = Vector3.forward;
+            Quaternion facing = Quaternion.LookRotation(forward);
+            Vector3 center = facing * new Vector3(0f, -0.05f, distance);
+
+            // Check the center, edges and corners once on open. Pull in both the
+            // distance and size so the buttons keep their angular size near a wall.
+            float fraction = 1f;
+            Vector2 half = panel.rect.size * (scale * 0.5f);
+            for (int x = -1; x <= 1; x++)
+            for (int y = -1; y <= 1; y++)
+            {
+                Vector3 delta = center + facing * new Vector3(x * half.x, y * half.y, 0f);
+                float length = delta.magnitude;
+                if (Physics.Raycast(head.position, delta, out var hit, length, Physics.DefaultRaycastLayers,
+                    QueryTriggerInteraction.Ignore) && !hit.transform.IsChildOf(head.root))
+                    fraction = Mathf.Min(fraction, (hit.distance - 0.045f) / length);
+            }
+
+            fraction = Mathf.Max(0.15f, fraction);
+            panel.localScale = Vector3.one * (scale * fraction);
+            panel.SetPositionAndRotation(head.position + center * fraction, facing);
         }
 
         private void BuildVrNumpad()
         {
-            if (_lesson == null) return;
             var sheet = _lesson.Report;
             _readingInput = sheet.Reading;
             ChalkboardStyle.SetRect(sheet.PaperRect, new Vector2(.02f, .065f), new Vector2(.82f, .935f));
@@ -172,6 +191,7 @@ namespace Bai25.VR
 
         private void LateUpdate()
         {
+            PositionDialog();
             if (_keypadRoot == null) return;
             bool visible = _readingInput != null && _readingInput.isActiveAndEnabled && _readingInput.interactable;
             if (_keypadRoot.activeSelf != visible) _keypadRoot.SetActive(visible);

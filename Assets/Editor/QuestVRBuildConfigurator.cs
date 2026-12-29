@@ -1,17 +1,11 @@
 using System.IO;
-using Bai25.Interaction;
-using Bai25.Lab;
 using Bai25.Player;
-using Bai25.UI;
-using Bai25.VR;
 using UnityEditor;
 using UnityEditor.Build;
-using UnityEditor.SceneManagement;
 using UnityEditor.XR.Management;
 using UnityEditor.XR.Management.Metadata;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.SceneManagement;
 using UnityEngine.XR.Management;
 using UnityEngine.XR.OpenXR;
 using UnityEngine.XR.OpenXR.Features.Interactions;
@@ -20,80 +14,36 @@ namespace Bai25.Editor
 {
     public static class QuestVRBuildConfigurator
     {
-        private const string BaseScenePath = "Assets/Scenes/LabLesson25.unity";
-        private const string VrScenePath = "Assets/Scenes/LabLesson25_VR.unity";
+        private const string PreviewMenu = "Tools/VR/Simulate Quest in Play Mode";
 
-        [MenuItem("Tools/VR/1. Create LabLesson25_VR Scene")]
-        public static void CreateVrScene()
+        [MenuItem(PreviewMenu)]
+        private static void TogglePreview()
         {
-            if (!File.Exists(BaseScenePath))
-            {
-                Debug.LogError($"[QuestVR] Không tìm thấy scene gốc: {BaseScenePath}");
-                return;
-            }
-
-            if (File.Exists(VrScenePath))
-            {
-                Debug.Log($"[QuestVR] Keeping existing scene: {VrScenePath}");
-                return;
-            }
-            if (!AssetDatabase.CopyAsset(BaseScenePath, VrScenePath))
-                throw new BuildFailedException($"Cannot copy {BaseScenePath} to {VrScenePath}.");
-            AssetDatabase.Refresh();
-
-            Scene scene = EditorSceneManager.OpenScene(VrScenePath, OpenSceneMode.Single);
-
-            // Upgrade classroom footprint, furniture, and 10 interactive side props (VR scene only)
-            VRClassroomUpgrader.UpgradeVrClassroom(scene);
-
-            var bench = Object.FindAnyObjectByType<LabBenchController>();
-            var fpc = Object.FindAnyObjectByType<FirstPersonController>();
-            var interactor = Object.FindAnyObjectByType<PlayerInteractor>();
-            var hud = Object.FindAnyObjectByType<CrosshairHUD>();
-
-            GameObject playerGo = fpc != null ? fpc.gameObject : GameObject.Find("Player");
-            if (playerGo == null) playerGo = new GameObject("Player");
-            playerGo.transform.SetPositionAndRotation(new Vector3(0f, 0f, -1.65f), Quaternion.identity);
-
-            if (fpc != null) fpc.enabled = false;
-            if (interactor != null) interactor.enabled = false;
-
-            var rig = playerGo.GetComponent<QuestVRRig>() ?? playerGo.AddComponent<QuestVRRig>();
-            var rayInteractor = playerGo.GetComponent<QuestHandRayInteractor>() ?? playerGo.AddComponent<QuestHandRayInteractor>();
-            Transform tableTop = GameObject.Find("TableTop")?.transform;
-            rayInteractor.Configure(rig, bench, tableTop);
-
-            if (playerGo.GetComponent<VRClassroomProps>() == null)
-            {
-                playerGo.AddComponent<VRClassroomProps>();
-            }
-
-            if (hud != null)
-            {
-                var adapter = hud.GetComponent<QuestWorldHudAdapter>() ?? hud.gameObject.AddComponent<QuestWorldHudAdapter>();
-                EditorUtility.SetDirty(adapter);
-            }
-
-            EditorSceneManager.MarkSceneDirty(scene);
-            EditorSceneManager.SaveScene(scene);
-            AssetDatabase.SaveAssets();
-            Debug.Log($"[QuestVR] Đã dựng scene VR nâng cấp thành công: {VrScenePath}");
+            LabPlatform.SimulateQuest = !LabPlatform.SimulateQuest;
+            Menu.SetChecked(PreviewMenu, LabPlatform.SimulateQuest);
         }
 
-        private static void RequireVrScene()
+        [MenuItem(PreviewMenu, true)]
+        private static bool CanTogglePreview()
         {
-            if (AssetDatabase.LoadAssetAtPath<SceneAsset>(VrScenePath) == null)
-                throw new BuildFailedException("Create the VR scene from Tools/VR before building.");
+            Menu.SetChecked(PreviewMenu, LabPlatform.SimulateQuest);
+            return !EditorApplication.isPlayingOrWillChangePlaymode;
         }
 
-        [MenuItem("Tools/VR/2. Build PC VR Simulator (Builds/QuestSimulator_PC)")]
+        private static void RequireLabScene()
+        {
+            if (AssetDatabase.LoadAssetAtPath<SceneAsset>(SceneBuilder.ScenePath) == null)
+                throw new BuildFailedException($"Missing shared lab scene: {SceneBuilder.ScenePath}");
+        }
+
+        [MenuItem("Tools/VR/1. Build PC VR Simulator (Builds/QuestSimulator_PC)")]
         public static void BuildPcVrSimulator()
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
             {
                 EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64);
             }
-            RequireVrScene();
+            RequireLabScene();
 
             const string outDir = "Builds/QuestSimulator_PC";
             Directory.CreateDirectory(outDir);
@@ -102,8 +52,9 @@ namespace Bai25.Editor
 
             var options = new BuildPlayerOptions
             {
-                scenes = new[] { VrScenePath },
+                scenes = new[] { SceneBuilder.ScenePath },
                 locationPathName = Path.Combine(outDir, "Bai25_VR_Simulator.exe"),
+                extraScriptingDefines = new[] { "BAI25_QUEST_SIMULATOR" },
                 target = BuildTarget.StandaloneWindows64,
                 options = BuildOptions.None
             };
@@ -114,10 +65,10 @@ namespace Bai25.Editor
             Debug.Log($"[QuestVR] PC VR Simulator Build: {report.summary.result} (Errors: {report.summary.totalErrors}, Size: {report.summary.totalSize / (1024f * 1024f):F2} MB)");
         }
 
-        [MenuItem("Tools/VR/3. Build Meta Quest APK (Builds/Quest/Bai25_MetaQuest.apk)")]
+        [MenuItem("Tools/VR/2. Build Meta Quest APK (Builds/Quest/Bai25_MetaQuest.apk)")]
         public static void BuildMetaQuestApk()
         {
-            RequireVrScene();
+            RequireLabScene();
             ConfigureAndroidOpenXrForQuest();
 
             const string outDir = "Builds/Quest";
@@ -127,7 +78,7 @@ namespace Bai25.Editor
 
             var options = new BuildPlayerOptions
             {
-                scenes = new[] { VrScenePath },
+                scenes = new[] { SceneBuilder.ScenePath },
                 locationPathName = apkPath,
                 target = BuildTarget.Android,
                 options = BuildOptions.None
@@ -139,7 +90,7 @@ namespace Bai25.Editor
             Debug.Log($"[QuestVR] Meta Quest APK Build: {report.summary.result} (Errors: {report.summary.totalErrors}, Size: {report.summary.totalSize / (1024f * 1024f):F2} MB)");
         }
 
-        [MenuItem("Tools/VR/4. Build Both PC Simulator + Meta Quest APK")]
+        [MenuItem("Tools/VR/3. Build Both PC Simulator + Meta Quest APK")]
         public static void BuildAllVrTargets()
         {
             BuildPcVrSimulator();

@@ -68,8 +68,9 @@ namespace Bai25.Editor
                 for (int ix = 0; ix < 3; ix++)
                 {
                     int i0 = start + iy * 4 + ix;
-                    tris.Add(i0); tris.Add(i0 + 4); tris.Add(i0 + 1);
-                    tris.Add(i0 + 1); tris.Add(i0 + 4); tris.Add(i0 + 5);
+                    // Each face is defined so that right x up points out of the box.
+                    tris.Add(i0); tris.Add(i0 + 1); tris.Add(i0 + 4);
+                    tris.Add(i0 + 1); tris.Add(i0 + 5); tris.Add(i0 + 4);
                 }
             }
         }

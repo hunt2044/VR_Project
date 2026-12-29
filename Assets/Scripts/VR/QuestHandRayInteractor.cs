@@ -1,12 +1,13 @@
 using System.Collections.Generic;
 using Bai25.Interaction;
 using Bai25.Lab;
+using Bai25.UI;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace Bai25.VR
 {
-    public sealed class QuestHandRayInteractor : MonoBehaviour
+    public sealed class QuestHandRayInteractor : LabInteractor
     {
         [SerializeField] private QuestVRRig rig;
         [SerializeField] private LabBenchController labBench;
@@ -29,9 +30,6 @@ namespace Bai25.VR
         private float _heldDistance = 0.85f;
 
         private VRPhysicsGrabbable _heldPhys;
-        private float _heldPhysDistance = 1.2f;
-        private Vector3 _lastPhysTargetPos;
-
         private readonly RaycastHit[] _holdHits = new RaycastHit[24];
         private readonly List<Button> _buttons = new List<Button>(48);
         private Transform _dragControl;
@@ -43,6 +41,16 @@ namespace Bai25.VR
         private VRClassroomProps _classroomProps;
         private VRWristNotebook _wristNotebook;
         private VRDiegeticOnboarding _onboarding;
+
+        public override bool IsHandlingDevice => _heldLab != null || _heldPhys != null || _dragControl != null;
+
+        internal override string FormatControls(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text;
+            return rig.IsRealHeadsetActive
+                ? text.Replace("[E]", "[Trigger]").Replace("[R]", "[B]")
+                : text.Replace("[E]", "[chuột trái]");
+        }
 
         public void Configure(QuestVRRig vrRig, LabBenchController bench, Transform tableSurface)
         {
@@ -69,9 +77,10 @@ namespace Bai25.VR
             if (_onboarding == null)
             {
                 _onboarding = gameObject.AddComponent<VRDiegeticOnboarding>();
-                _onboarding.Initialize(rig, _classroomProps, _wristNotebook);
+                _onboarding.Initialize(rig, labBench, _wristNotebook);
             }
 
+            rig.BindDialogs(_wristNotebook);
             CreateSmartLaser();
         }
 
@@ -85,13 +94,12 @@ namespace Bai25.VR
         {
             if (rig == null || rig.RightHandTransform == null) return;
 
-            if (rig.MenuDown && !rig.IsRealHeadsetActive && _hudAdapter != null)
+            if (rig.MenuDown && !rig.IsRealHeadsetActive && _hudAdapter != null && !_wristNotebook.IsMenuOpen)
             {
                 _hudAdapter.ToggleOrRecenter(rig.RigCamera != null ? rig.RigCamera.transform : transform);
             }
 
-            Vector3 origin = rig.RightHandTransform.TransformPoint(new Vector3(0f, 0.004f, 0.095f));
-            Ray ray = new Ray(origin, rig.RightHandTransform.forward);
+            Ray ray = rig.InteractionRay;
 
             if (_dragControl != null)
             {
@@ -113,12 +121,21 @@ namespace Bai25.VR
                 return;
             }
 
+            if (_wristNotebook.MenuRequested() && _hudAdapter.ActiveDialog == null)
+            {
+                ClearAll3DHover();
+                _classroomProps.EndChalkStroke();
+                _wristNotebook.ToggleQuickMenu();
+                HideLaser();
+                return;
+            }
+
             if (TryRaycastAllWorldUi(ray, out Vector3 uiHit, out Button uiBtn))
             {
                 ClearAll3DHover();
                 _classroomProps?.EndChalkStroke();
                 rig.RightHandModel?.SetPose(VRHandPose.Point);
-                ShowLaser(origin, uiHit, new Color(1.0f, 0.86f, 0.24f));
+                ShowLaser(uiHit, new Color(1.0f, 0.86f, 0.24f));
                 _wristNotebook?.ShowContextualTooltip(Vector3.zero, string.Empty);
 
                 if (rig.TriggerDown && uiBtn != null && uiBtn.interactable)
@@ -128,9 +145,10 @@ namespace Bai25.VR
                 return;
             }
 
-            if (_hudAdapter != null && _hudAdapter.ActiveDialog != null)
+            if (_wristNotebook.HasDialog)
             {
                 ClearAll3DHover();
+                _classroomProps.EndChalkStroke();
                 HideLaser();
                 _wristNotebook?.ShowContextualTooltip(Vector3.zero, string.Empty);
                 return;
@@ -165,12 +183,12 @@ namespace Bai25.VR
             _hitDot.gameObject.SetActive(false);
         }
 
-        private void ShowLaser(Vector3 start, Vector3 end, Color color)
+        private void ShowLaser(Vector3 end, Color color)
         {
             if (_laser != null)
             {
                 _laser.enabled = true;
-                _laser.SetPosition(0, start);
+                _laser.SetPosition(0, rig.LaserOrigin);
                 _laser.SetPosition(1, end);
                 _laser.startColor = color;
                 _laser.endColor = color;
@@ -192,30 +210,8 @@ namespace Bai25.VR
 
         private bool TryRaycastAllWorldUi(Ray ray, out Vector3 bestHit, out Button bestBtn)
         {
-            bestHit = Vector3.zero;
-            bestBtn = null;
-            float bestDist = rayLength;
-
-            if (_wristNotebook != null)
-            {
-                foreach (Canvas c in _wristNotebook.ExtraUiCanvases)
-                {
-                    if (TryRaycastSingleCanvas(c, ray, bestDist, out float d, out Vector3 pt, out Button b))
-                    {
-                        bestDist = d; bestHit = pt; bestBtn = b;
-                    }
-                }
-            }
-
-            if (_hudAdapter != null && _hudAdapter.HudCanvas != null)
-            {
-                if (TryRaycastSingleCanvas(_hudAdapter.HudCanvas, ray, bestDist, out float d, out Vector3 pt, out Button b))
-                {
-                    bestDist = d; bestHit = pt; bestBtn = b;
-                }
-            }
-
-            return bestBtn != null;
+            Canvas canvas = _wristNotebook.IsMenuOpen ? _wristNotebook.MenuCanvas : _hudAdapter.HudCanvas;
+            return TryRaycastSingleCanvas(canvas, ray, rayLength, out _, out bestHit, out bestBtn);
         }
 
         private bool TryRaycastSingleCanvas(Canvas canvas, Ray ray, float maxDist, out float dist, out Vector3 hitPt, out Button hitBtn)
@@ -262,8 +258,9 @@ namespace Bai25.VR
                 return;
             }
 
-            string interactKey = _onboarding != null ? _onboarding.GetDeviceHint("interact") : "Click trái";
-            string grabKey = _onboarding != null ? _onboarding.GetDeviceHint("grab") : "Giữ G";
+            string interactKey = _onboarding.GetDeviceHint("interact");
+            string grabKey = _onboarding.GetDeviceHint("grab");
+            string inspectKey = rig.IsRealHeadsetActive ? "A" : "E";
 
             // 1. Check interactive classroom props (switches, books, fan, blinds, blackboard...)
             VRPropInteractable prop = hit.collider.GetComponentInParent<VRPropInteractable>();
@@ -273,28 +270,29 @@ namespace Bai25.VR
             {
                 SetHoveredProp(prop);
                 rig.RightHandModel?.SetPose(VRHandPose.Point);
-                ShowLaser(ray.origin, hit.point, new Color(0.28f, 0.92f, 0.72f));
+                ShowLaser(hit.point, new Color(0.28f, 0.92f, 0.72f));
 
+                bool board = prop.PropKind == ClassroomPropKind.BlackboardDrawSurface;
                 string extraGrab = phys != null ? $"  ·  [{grabKey}] Nhấc" : string.Empty;
-                _wristNotebook?.ShowContextualTooltip(hit.point, $"{prop.DisplayName}\n[{interactKey}] {StripBracket(prop.ActionHint)}{extraGrab}");
+                string action = board ? $"Giữ {interactKey} để viết  ·  [{inspectKey}] Hướng dẫn"
+                    : $"[{interactKey}] {StripBracket(prop.ActionHint)}{extraGrab}";
+                _wristNotebook?.ShowContextualTooltip(hit.point, $"{prop.DisplayName}\n{action}");
 
+                if (!board || !rig.TriggerHeld) _classroomProps.EndChalkStroke();
+                if (board && rig.PrimaryADown)
+                {
+                    RequestGuide();
+                    return;
+                }
                 if (phys != null && rig.GripDown)
                 {
-                    VRInteractiveBook openBook = phys.GetComponent<VRInteractiveBook>();
-                    if (openBook != null && openBook.IsOpen) openBook.CloseBook();
                     BeginGrabPhysics(phys, ray, hit.distance);
                     return;
                 }
-
-                bool continuousDraw = prop.PropKind == ClassroomPropKind.BlackboardDrawSurface && rig.TriggerHeld;
-                if (!continuousDraw) _classroomProps?.EndChalkStroke();
-                if (continuousDraw || rig.TriggerDown || rig.PrimaryADown)
-                {
-                    if (_classroomProps != null && _classroomProps.InteractWithProp(prop, hit))
-                    {
-                        _onboarding?.NotifyPropUsed(prop.PropKind);
-                    }
-                }
+                // Holding Trigger after dismissing a dialog must not start a new stroke.
+                bool continueStroke = board && rig.TriggerHeld && _classroomProps.HasChalkStroke;
+                if ((rig.TriggerDown || continueStroke) && _classroomProps.InteractWithProp(prop, hit))
+                    _onboarding?.NotifyPropUsed(prop.PropKind);
                 return;
             }
             _classroomProps?.EndChalkStroke();
@@ -305,17 +303,7 @@ namespace Bai25.VR
             {
                 SetHoveredLab(labObj);
                 rig.RightHandModel?.SetPose(VRHandPose.Point);
-                ShowLaser(ray.origin, hit.point, new Color(0.24f, 0.95f, 0.54f));
-
-                if (_classroomProps != null && !_classroomProps.IsBenchUnlocked)
-                {
-                    _wristNotebook?.ShowContextualTooltip(hit.point, $"Bàn thí nghiệm Bài 25\n[{interactKey}] Mở tấm phủ để bắt đầu tiết học");
-                    if (rig.TriggerDown || rig.PrimaryADown)
-                    {
-                        _classroomProps.StartFocusedClass();
-                    }
-                    return;
-                }
+                ShowLaser(hit.point, new Color(0.24f, 0.95f, 0.54f));
 
                 string hint = labObj.DeviceKind switch
                 {
@@ -324,8 +312,10 @@ namespace Bai25.VR
                     LabDeviceKind.Battery => $"Pin · {interactKey} để chọn · {grabKey} để nhấc",
                     LabDeviceKind.Switch => $"Công tắc K · {interactKey} để đóng hoặc mở",
                     _ when labObj.CanHoldWithMouse => grabKey + " để nhấc dụng cụ",
-                    _ => labObj.PromptText
+                    _ => DeviceInspector.DeviceName(labObj.DeviceKind)
                 };
+                if (labObj.DeviceKind != LabDeviceKind.ReportSheet)
+                    hint += $"  ·  [{inspectKey}] Xem và chỉnh";
                 _wristNotebook?.ShowContextualTooltip(hit.point, hint);
                 HandleLabActions(labObj, ray, hit.point);
                 return;
@@ -336,7 +326,7 @@ namespace Bai25.VR
             {
                 SetHoveredPhys(phys);
                 rig.RightHandModel?.SetPose(VRHandPose.Point);
-                ShowLaser(ray.origin, hit.point, new Color(0.42f, 0.80f, 1.0f));
+                ShowLaser(hit.point, new Color(0.42f, 0.80f, 1.0f));
                 string wLabel = phys.WeightClass == GrabWeightClass.Heavy ? "rất nặng" :
                                 (phys.WeightClass == GrabWeightClass.Medium ? "nặng vừa" : "nhẹ");
                 _wristNotebook?.ShowContextualTooltip(hit.point, $"{phys.DisplayName} ({wLabel})\n[{grabKey}] Nhấc / Kéo thả");
@@ -358,27 +348,17 @@ namespace Bai25.VR
         {
             ClearAll3DHover();
             _heldPhys = target;
-            _heldPhysDistance = target.WeightClass == GrabWeightClass.Heavy
-                ? Mathf.Clamp(hitDist, 1.15f, 2.0f)
-                : Mathf.Clamp(hitDist, 0.65f, 1.55f);
-            Vector3 tgt = ray.GetPoint(_heldPhysDistance);
-            _lastPhysTargetPos = tgt;
-            target.BeginGrab(tgt, transform.rotation);
+            target.BeginGrab(ray, hitDist, transform.rotation);
             _onboarding?.NotifyPhysicsGrabUsed();
         }
 
         private void UpdateHeldPhysicsObject(Ray ray)
         {
-            Vector3 tgt = ray.GetPoint(_heldPhysDistance);
-            Vector3 handVel = Time.deltaTime > 0.0001f ? (tgt - _lastPhysTargetPos) / Time.deltaTime : Vector3.zero;
-            _lastPhysTargetPos = tgt;
-
-            _heldPhys.UpdateGrabTarget(tgt, transform.rotation);
-            ShowLaser(ray.origin, _heldPhys.transform.position, new Color(0.42f, 0.80f, 1.0f));
-
-            if (rig.GripUp || !rig.GripHeld)
+            bool release = rig.GripUp || !rig.GripHeld;
+            _heldPhys.FollowRay(ray, transform.rotation, release);
+            ShowLaser(_heldPhys.transform.position, new Color(0.42f, 0.80f, 1.0f));
+            if (release)
             {
-                _heldPhys.EndGrab(handVel);
                 _heldPhys = null;
                 HideLaser();
             }
@@ -396,7 +376,7 @@ namespace Bai25.VR
             float delta = _dragControl.InverseTransformPoint(point).x - _dragStartX;
             decimal next = ResistanceAfterDrag(_dragStartOhms, delta);
             if (next != labBench.RheostatOhms) labBench.SetRheostat(next);
-            ShowLaser(ray.origin, point, Color.cyan);
+            ShowLaser(point, Color.cyan);
             _wristNotebook?.ShowContextualTooltip(point, $"Biến trở · {LessonFormat.Ohms(next)} Ω");
         }
 
@@ -406,13 +386,26 @@ namespace Bai25.VR
 
         private void HandleLabActions(InteractableObject target, Ray ray, Vector3 hitPoint)
         {
+            if (rig.PrimaryADown)
+            {
+                ClearAll3DHover();
+                if (target.DeviceKind == LabDeviceKind.Blackboard) RequestGuide();
+                else if (target.DeviceKind == LabDeviceKind.ReportSheet) RequestReport();
+                else _hudAdapter.OpenInspector(target);
+                return;
+            }
+
             if (rig.SecondaryBDown && (target.DeviceKind == LabDeviceKind.Ammeter || target.DeviceKind == LabDeviceKind.Voltmeter))
             {
                 if (labBench != null && labBench.IsSwitchClosed && labBench.IsInstalled(target))
+                {
+                    NotifyError(target);
                     _wristNotebook?.ShowToast("Công tắc K đang đóng. Mở K trước khi xoay cực.");
+                }
                 else
                 {
                     target.TogglePolarity();
+                    NotifyUse(target);
                     labBench?.RefreshCircuit();
                     _wristNotebook?.ShowToast(target.IsReversedPolarity ? "Cực NGƯỢC (− / +)." : "Cực ĐÚNG (+ / −).");
                 }
@@ -428,21 +421,24 @@ namespace Bai25.VR
                 return;
             }
 
-            if (rig.PrimaryADown || (rig.TriggerDown && (!target.CanHoldWithMouse || target.DeviceKind == LabDeviceKind.Battery)))
+            if (rig.TriggerDown && (!target.CanHoldWithMouse || target.DeviceKind == LabDeviceKind.Battery))
             {
-                if (target.DeviceKind == LabDeviceKind.Switch) labBench?.ToggleSwitch();
+                if (target.DeviceKind == LabDeviceKind.Switch)
+                {
+                    labBench?.ToggleSwitch();
+                    NotifyUse(target);
+                }
                 else if (target.DeviceKind == LabDeviceKind.Battery)
                 {
                     if (labBench != null && !labBench.TrySelectBattery(target, out string fb))
-                        _wristNotebook?.ShowToast(fb);
+                    {
+                        NotifyError(target);
+                        _wristNotebook?.ShowToast(FormatControls(fb));
+                    }
                 }
                 else if (target.DeviceKind == LabDeviceKind.ReportSheet)
                 {
-                    _hudAdapter?.OpenReport(rig.RigCamera != null ? rig.RigCamera.transform : transform);
-                }
-                else if (target.DeviceKind == LabDeviceKind.Blackboard)
-                {
-                    _hudAdapter?.ToggleOrRecenter(rig.RigCamera != null ? rig.RigCamera.transform : transform);
+                    RequestReport();
                 }
                 return;
             }
@@ -454,12 +450,14 @@ namespace Bai25.VR
         {
             if (labBench != null && !labBench.TryTakeEquipment(target))
             {
+                NotifyError(target);
                 _wristNotebook?.ShowToast("Mở công tắc K trước khi nhấc dụng cụ.");
                 return;
             }
 
             ClearAll3DHover();
             _heldLab = target;
+            NotifyHeld(target);
             _heldLabColliders = target.GetComponentsInChildren<Collider>();
             _heldLabBounds = _heldLabColliders[0].bounds;
             foreach (Renderer r in target.GetComponentsInChildren<Renderer>()) _heldLabBounds.Encapsulate(r.bounds);
@@ -467,7 +465,10 @@ namespace Bai25.VR
             for (int i = 0; i < _heldLabColliders.Length; i++) _heldLabColliders[i].enabled = false;
 
             _heldDistance = Mathf.Clamp(Vector3.Distance(ray.origin, target.transform.position), 0.55f, 1.35f);
-            _wristNotebook?.ShowToast("Đưa tới khe lắp và nhả ra để đặt · Bấm [R / B] xoay cực.");
+            string prompt = "Đưa tới ô lắp và thả để đặt.";
+            if (target.DeviceKind is LabDeviceKind.Ammeter or LabDeviceKind.Voltmeter)
+                prompt += FormatControls(" Bấm [R] để đảo cực.");
+            _wristNotebook?.ShowToast(prompt);
         }
 
         private void UpdateHeldLabObject(Ray ray)
@@ -484,11 +485,12 @@ namespace Bai25.VR
 
             Vector3 targetPos = ray.GetPoint(limit);
             _heldLab.transform.position = targetPos - _heldLabBounds.center;
-            ShowLaser(ray.origin, targetPos, new Color(0.28f, 0.95f, 0.56f));
+            ShowLaser(targetPos, new Color(0.28f, 0.95f, 0.56f));
 
             if (rig.SecondaryBDown && (_heldLab.DeviceKind == LabDeviceKind.Ammeter || _heldLab.DeviceKind == LabDeviceKind.Voltmeter))
             {
                 _heldLab.TogglePolarity();
+                NotifyUse(_heldLab);
                 _wristNotebook?.ShowToast(_heldLab.IsReversedPolarity ? "Cực NGƯỢC (− / +)" : "Cực ĐÚNG (+ / −)");
             }
 
@@ -499,6 +501,7 @@ namespace Bai25.VR
         {
             InteractableObject obj = _heldLab;
             _heldLab = null;
+            NotifyHeld(null);
 
             bool onTable = Physics.Raycast(ray, out RaycastHit hit, rayLength) &&
                            tableSurfaceTransform != null && hit.collider.transform == tableSurfaceTransform;
@@ -515,7 +518,13 @@ namespace Bai25.VR
             if (labBench != null)
             {
                 if (labBench.TryPlaceEquipment(obj, ray, rayLength, snapRadius, out string fb)) return;
-                if (fb != null) { obj.ReturnHome(); _wristNotebook?.ShowToast(fb); return; }
+                if (fb != null)
+                {
+                    obj.ReturnHome();
+                    NotifyError(obj);
+                    _wristNotebook?.ShowToast(FormatControls(fb));
+                    return;
+                }
             }
 
             if (onTable)

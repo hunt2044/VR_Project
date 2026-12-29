@@ -1,4 +1,6 @@
 using Bai25.VR;
+using Bai25.Lab;
+using Bai25.Interaction;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -22,8 +24,7 @@ namespace Bai25.Editor
             BuildSpinningGlobe(propsRoot, g, m);
             BuildGrabbableLabGlassware(propsRoot, g, m);
             BuildHollowTrashAndPaper(propsRoot, g, m);
-            BuildLabClipboardStarter(propsRoot, g, m);
-            BuildLabBenchCanvasCover(propsRoot, g, m);
+            BuildLabClipboard(propsRoot, g, m);
         }
 
         private static void BuildWallLightAndFanSwitches(Transform root, VRClassroomUpgrader.VrMeshLib g, VRClassroomUpgrader.VrMatSet m)
@@ -44,7 +45,7 @@ namespace Bai25.Editor
 
             VRClassroomUpgrader.CreateWorldText("Lbl", sw, "ĐÈN PHÒNG", new Vector3(0f, 0.17f, 0.016f), Quaternion.Euler(0f, 180f, 0f), 0.48f, 0.42f, 0.10f, Color.black);
             sw.gameObject.AddComponent<VRPropInteractable>()
-                .Configure(ClassroomPropKind.CeilingLightSwitch, "Công tắc đèn trần", "[Click / Trigger] Bật / Tắt đèn phòng", allowInClass: true);
+                .Configure(ClassroomPropKind.CeilingLightSwitch, "Công tắc đèn trần", "[Click / Trigger] Bật / Tắt đèn phòng");
 
             // Prop 2a: Rotary speed regulator dial for ceiling fan
             var fanCtrl = new GameObject("Prop_FanControl").transform;
@@ -61,7 +62,7 @@ namespace Bai25.Editor
 
             VRClassroomUpgrader.CreateWorldText("Lbl", fanCtrl, "QUẠT TRẦN", new Vector3(0f, 0.17f, 0.025f), Quaternion.Euler(0f, 180f, 0f), 0.48f, 0.44f, 0.10f, Color.black);
             fanCtrl.gameObject.AddComponent<VRPropInteractable>()
-                .Configure(ClassroomPropKind.CeilingFanControl, "Hộp số quạt trần", "[Click / Trigger] Vặn số quạt (0 → 3)", allowInClass: true);
+                .Configure(ClassroomPropKind.CeilingFanControl, "Hộp số quạt trần", "[Click / Trigger] Vặn số quạt (0 → 3)");
         }
 
         private static void BuildAerodynamicCeilingFan(Transform root, VRClassroomUpgrader.VrMeshLib g, VRClassroomUpgrader.VrMatSet m)
@@ -115,6 +116,8 @@ namespace Bai25.Editor
             quad.transform.localScale = new Vector3(4.26f, 1.40f, 1f);
             quad.GetComponent<Renderer>().sharedMaterial = m.ChalkGreen;
             quad.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            quad.AddComponent<InteractableObject>().Configure(
+                LabDeviceKind.Blackboard, "Bảng đen", false, quad.GetComponent<Renderer>());
             quad.AddComponent<VRPropInteractable>()
                 .Configure(ClassroomPropKind.BlackboardDrawSurface, "Bảng đen viết phấn", "[Giữ Click / Trigger] Viết phấn liền nét lên bảng");
 
@@ -155,7 +158,7 @@ namespace Bai25.Editor
             VRClassroomUpgrader.AddCylinder("PullWand", holder, new Vector3(0.96f, -0.60f, 0.045f), new Vector3(0.022f, 0.58f, 0.022f), m.PlasticWhite, true, false);
             VRClassroomUpgrader.AddBevel("Tassel", holder, new Vector3(0.96f, -1.20f, 0.045f), new Vector3(0.036f, 0.055f, 0.036f), g.BevelBox, m.WalnutWood, false, false);
             holder.gameObject.AddComponent<VRPropInteractable>()
-                .Configure(ClassroomPropKind.WindowBlinds, "Rèm sáo cửa sổ", "[Click / Trigger] Kéo mở / đóng rèm", allowInClass: true);
+                .Configure(ClassroomPropKind.WindowBlinds, "Rèm sáo cửa sổ", "[Click / Trigger] Kéo mở / đóng rèm");
         }
 
         private static void BuildArchitectDeskLamp(Transform root, VRClassroomUpgrader.VrMeshLib g, VRClassroomUpgrader.VrMatSet m)
@@ -207,7 +210,7 @@ namespace Bai25.Editor
             l.shadows = LightShadows.None;
 
             lamp.gameObject.AddComponent<VRPropInteractable>()
-                .Configure(ClassroomPropKind.TeacherDeskLamp, "Đèn bàn giáo viên", "[Click / Trigger] Đổi 3 mức sáng (Tắt / 50% / 100%)", allowInClass: true);
+                .Configure(ClassroomPropKind.TeacherDeskLamp, "Đèn bàn giáo viên", "[Click / Trigger] Đổi 3 mức sáng (Tắt / 50% / 100%)");
         }
 
         private static void BuildInteractiveBooks(Transform root, VRClassroomUpgrader.VrMeshLib g, VRClassroomUpgrader.VrMatSet m)
@@ -217,17 +220,16 @@ namespace Bai25.Editor
                 root, "Prop_TextbookKHTN8", new Vector3(1.88f, 0.975f, 4.18f), Quaternion.Euler(0f, -10f, 0f),
                 "SGK KHTN 8 – Bài 25", "KHTN 8\nBÀI 25", m.BlueBook, g, m,
                 leftPageText:
-                    "BÀI 25 · DÒNG ĐIỆN (I)\n\n" +
-                    "• Cường độ dòng điện:\n   I = U / R  (Ampe, A)\n" +
-                    "• Ampe kế mắc NỐI TIẾP\n   chốt (+) về cực (+) pin.\n" +
-                    "• Bóng đèn R = 12 Ω:\n   1,5 V → 0,13 A\n   3,0 V → 0,25 A\n   6,0 V → 0,50 A",
+                    "DÒNG ĐIỆN (I)\n\n" +
+                    "I = U / R toàn mạch\nĐơn vị là ampe (A).\n\n" +
+                    "Mắc ampe kế nối tiếp.\nNối chốt (+) về phía\ncực (+) của pin.\n\n" +
+                    "Đèn 12 Ω, biến trở 0 Ω\n   1,5 V → 0,13 A\n   3,0 V → 0,25 A\n   6,0 V → 0,50 A",
                 rightPageText:
                     "HIỆU ĐIỆN THẾ (U)\n\n" +
-                    "• Đơn vị: Vôn (V).\n" +
-                    "• Vôn kế mắc SONG SONG\n   hai đầu nguồn hoặc đèn.\n" +
-                    "• Đo U nguồn: K có thể mở.\n" +
-                    "• Đo U đèn: PHẢI đóng K.\n" +
-                    "• Không vượt quá thang đo\n   (0,5 A và 6,0 V).");
+                    "Đơn vị là vôn (V).\n\n" +
+                    "Mắc vôn kế song song\nvới nguồn hoặc đèn.\n\n" +
+                    "Đo nguồn khi K mở\nhoặc đóng. Đóng K\nđể đo điện áp đèn.\n\n" +
+                    "Chọn thang đo lớn hơn\nsố đo dự kiến.");
 
             // Book 2 on Front-Left Student Desk: Sổ tay an toàn thực hành
             BuildSingleOpenableBook(
@@ -235,14 +237,14 @@ namespace Bai25.Editor
                 "Sổ tay thực hành Điện học", "SỔ TAY\nTHÍ NGHIỆM", m.AccentRed, g, m,
                 leftPageText:
                     "QUY TẮC AN TOÀN\n\n" +
-                    "1. Luôn MỞ công tắc K trước\n   khi lắp hoặc tháo dụng cụ.\n" +
-                    "2. Kiểm tra đúng cực (+)/(−)\n   trên ampe kế và vôn kế.\n" +
-                    "3. Chọn đúng thang đo phù\n   hợp với mức pin.",
+                    "1. Mở công tắc K trước\nkhi lắp hoặc tháo\ndụng cụ.\n\n" +
+                    "2. Kiểm tra cực (+), (−)\ncủa ampe kế và vôn kế.\n\n" +
+                    "3. Chọn thang đo phù\nhợp với mức pin.",
                 rightPageText:
-                    "MẸO ĐỌC KIM ĐỒNG HỒ\n\n" +
-                    "• Nhìn thẳng vuông góc mặt\n   chia độ để tránh lệch số.\n" +
-                    "• Đọc chính xác đến 0,01 A\n   và 0,1 V trước khi ghi bảng.\n" +
-                    "• Giữ [G / Grip] để cầm đồ\n   vật trong phòng học!");
+                    "CÁCH ĐỌC SỐ ĐO\n\n" +
+                    "Nhìn vuông góc với\nmặt chia độ để đọc\nđúng vị trí kim.\n\n" +
+                    "Ghi đến 0,01 A với\nampe kế và 0,1 V với\nvôn kế.\n\n" +
+                    "Giữ chuột trái hoặc\nGrip để cầm đồ vật.");
         }
 
         private static void BuildSingleOpenableBook(Transform root, string name, Vector3 pos, Quaternion rot,
@@ -264,7 +266,7 @@ namespace Bai25.Editor
             VRClassroomUpgrader.AddBevel("BackCover", rightPivot, new Vector3(0.105f, 0f, 0f), new Vector3(0.215f, 0.008f, 0.305f), g.BevelBox, coverMat, false, true);
             VRClassroomUpgrader.AddBox("RightPages", rightPivot, new Vector3(0.102f, 0.009f, 0f), new Vector3(0.200f, 0.012f, 0.288f), m.PaperWhite, false, false);
             var rTxt = VRClassroomUpgrader.CreateWorldText("RightPageText", rightPivot, rightPageText,
-                new Vector3(0.102f, 0.0165f, 0f), Quaternion.Euler(90f, 0f, 0f), 0.145f, 0.180f, 0.265f, new Color(0.12f, 0.14f, 0.18f));
+                new Vector3(0.102f, 0.0165f, 0f), Quaternion.Euler(90f, 0f, 0f), 0.134f, 0.180f, 0.265f, new Color(0.12f, 0.14f, 0.18f));
             rTxt.alignment = TMPro.TextAlignmentOptions.TopLeft;
 
             // Left half (front cover + left inner page tucked underneath when closed; swings +164° open so -Y faces +Y!)
@@ -277,7 +279,7 @@ namespace Bai25.Editor
                 new Vector3(0.105f, 0.012f, 0f), Quaternion.Euler(90f, 0f, 0f), 0.30f, 0.18f, 0.22f, Color.white);
             // Underside (-Y) becomes upright (+Y) when rotated +164° around Z!
             var lTxt = VRClassroomUpgrader.CreateWorldText("LeftPageText", leftPivot, leftPageText,
-                new Vector3(0.102f, -0.0095f, 0f), Quaternion.Euler(-90f, 180f, 0f), 0.145f, 0.180f, 0.265f, new Color(0.12f, 0.14f, 0.18f));
+                new Vector3(0.102f, -0.0095f, 0f), Quaternion.Euler(-90f, 180f, 0f), 0.134f, 0.180f, 0.265f, new Color(0.12f, 0.14f, 0.18f));
             lTxt.alignment = TMPro.TextAlignmentOptions.TopLeft;
 
             var col = book.gameObject.AddComponent<BoxCollider>();
@@ -286,7 +288,7 @@ namespace Bai25.Editor
 
             book.gameObject.AddComponent<VRInteractiveBook>().Configure(displayTitle, leftPivot, rightPivot);
             book.gameObject.AddComponent<VRPropInteractable>()
-                .Configure(ClassroomPropKind.TextbookKHTN8, displayTitle, "[Click / Trigger] Cầm sách mở đọc", allowInClass: true);
+                .Configure(ClassroomPropKind.TextbookKHTN8, displayTitle, "[Click / Trigger] Cầm sách mở đọc");
             book.gameObject.AddComponent<VRPhysicsGrabbable>().Configure(displayTitle, GrabWeightClass.Light, 0.45f, upright: false);
         }
 
@@ -397,9 +399,8 @@ namespace Bai25.Editor
                 .Configure(ClassroomPropKind.TrashPaperGame, "Cục giấy nháp", "[Click / Trigger] Ném vào thùng rác!");
         }
 
-        private static void BuildLabClipboardStarter(Transform root, VRClassroomUpgrader.VrMeshLib g, VRClassroomUpgrader.VrMatSet m)
+        private static void BuildLabClipboard(Transform root, VRClassroomUpgrader.VrMeshLib g, VRClassroomUpgrader.VrMatSet m)
         {
-            // Natural replacement for the unnatural red wall bell: Lab Assignment Clipboard on teacher desk!
             var clip = new GameObject("Prop_LabClipboard").transform;
             clip.SetParent(root, false);
             clip.SetPositionAndRotation(new Vector3(2.44f, 0.975f, 3.98f), Quaternion.Euler(0f, 12f, 0f));
@@ -407,25 +408,11 @@ namespace Bai25.Editor
             VRClassroomUpgrader.AddBevel("Board", clip, new Vector3(0f, 0.008f, 0f), new Vector3(0.26f, 0.014f, 0.35f), g.BevelBox, m.WalnutWood, true, true);
             VRClassroomUpgrader.AddBox("Sheet", clip, new Vector3(0f, 0.017f, -0.01f), new Vector3(0.225f, 0.004f, 0.305f), m.PaperWhite, false, false);
             VRClassroomUpgrader.AddBevel("MetalClip", clip, new Vector3(0f, 0.025f, 0.145f), new Vector3(0.11f, 0.016f, 0.036f), g.BevelBox, m.Chrome, false, false);
-            VRClassroomUpgrader.CreateWorldText("SheetTitle", clip, "PHIẾU THỰC HÀNH\nBÀI 25 · KHTN 8\n\n[Bấm để bắt đầu]",
+            VRClassroomUpgrader.CreateWorldText("SheetTitle", clip, "PHIẾU THỰC HÀNH\nBÀI 25 · KHTN 8\n\n[Mở phiếu kết quả]",
                 new Vector3(0f, 0.022f, -0.01f), Quaternion.Euler(90f, 0f, 0f), 0.28f, 0.21f, 0.28f, new Color(0.12f, 0.20f, 0.30f));
 
             clip.gameObject.AddComponent<VRPropInteractable>()
-                .Configure(ClassroomPropKind.ClassBell, "Phiếu thực hành Bài 25", "[Click / Trigger] Nhận phiếu & bắt đầu tiết thực hành", allowInClass: true);
-        }
-
-        private static void BuildLabBenchCanvasCover(Transform root, VRClassroomUpgrader.VrMeshLib g, VRClassroomUpgrader.VrMatSet m)
-        {
-            var cover = new GameObject("Prop_LabBenchCover").transform;
-            cover.SetParent(root, false);
-            cover.position = new Vector3(0f, 1.07f, 0.20f);
-
-            // Tailored cream protective canvas cover with wooden corner trim (slides off smoothly when starting class)
-            VRClassroomUpgrader.AddBevel("CanvasSheet", cover, Vector3.zero, new Vector3(2.06f, 0.32f, 0.96f), g.BevelBox, m.CoverCloth, false, false);
-            VRClassroomUpgrader.AddBevel("CenterTag", cover, new Vector3(0f, 0.17f, -0.14f), new Vector3(0.84f, 0.018f, 0.26f), g.BevelBox, m.WalnutWood, false, false);
-            VRClassroomUpgrader.CreateWorldText("CoverBadge", cover,
-                "BÀN THÍ NGHIỆM BÀI 25\nNhấn để mở tấm phủ & bắt đầu tiết học",
-                new Vector3(0f, 0.185f, -0.14f), Quaternion.Euler(90f, 0f, 0f), 0.38f, 0.80f, 0.24f, new Color(0.98f, 0.95f, 0.86f));
+                .Configure(ClassroomPropKind.ResultSheet, "Phiếu thực hành Bài 25", "Mở phiếu kết quả");
         }
     }
 }

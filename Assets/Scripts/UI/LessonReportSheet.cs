@@ -26,7 +26,7 @@ namespace Bai25.UI
         public bool IsOpen => _overlay.activeSelf;
 
         public LessonReportSheet(ChalkboardStyle style, Transform parent, Action close, Action record,
-            Action next, Action hint, Action<ReportCellId> review)
+            Action next, Action hint, Action<ReportCellId> review, bool quest)
         {
             _style = style;
             _overlay = Box(parent, "ReportOverlay", new Color(0.02f, 0.06f, 0.09f, 0.70f), 0, 0, 1, 1);
@@ -35,7 +35,7 @@ namespace Bai25.UI
             Box(paper, "Header", Ink, 0, .865f, 1, 1);
             Label(paper, "PHIẾU KẾT QUẢ   /   BÀI 25", 24, Color.white, .035f, .865f, .57f, 1, true);
             _progress = Label(paper, "", 17, ChalkboardStyle.ChalkGold, .61f, .865f, .81f, 1, true);
-            MakeButton(paper, "Đóng [P]", ChalkboardStyle.AccentBlue, .82f, .895f, .965f, .97f, close);
+            MakeButton(paper, quest ? "Đóng" : "Đóng [P]", ChalkboardStyle.AccentBlue, .82f, .895f, .965f, .97f, close);
 
             Transform grid = Box(paper, "Tables", Paper, .035f, .235f, .558f, .83f).transform;
             Tables = new LessonReportTables(style, grid, review);

@@ -2,6 +2,8 @@ using System.Linq;
 using Bai25.Interaction;
 using Bai25.Lab;
 using Bai25.UI;
+using Bai25.Player;
+using Bai25.VR;
 using NUnit.Framework;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -38,6 +40,29 @@ namespace Bai25.Tests
                 .Single(item => item.DeviceKind == LabDeviceKind.Blackboard);
             Assert.IsTrue(board.enabled && board.GetComponent<Collider>().enabled);
             Assert.IsFalse(board.CanHoldWithMouse);
+        }
+
+        [Test]
+        public void Classroom_BookCoversFaceOutward()
+        {
+            var books = _scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<VRInteractiveBook>());
+            var meshes = books.Select(book => book.transform.Find("LeftCoverPivot/FrontCover")
+                .GetComponent<MeshFilter>().sharedMesh).Distinct().ToArray();
+            Assert.IsNotEmpty(meshes);
+            foreach (Mesh mesh in meshes)
+            {
+                var vertices = mesh.vertices;
+                var indices = mesh.triangles;
+                for (int i = 0; i < indices.Length; i += 3)
+                {
+                    Vector3 a = vertices[indices[i]];
+                    Vector3 b = vertices[indices[i + 1]];
+                    Vector3 c = vertices[indices[i + 2]];
+                    Vector3 normal = Vector3.Cross(b - a, c - a);
+                    Assert.Greater(Vector3.Dot(normal, a - mesh.bounds.center), 0f,
+                        $"Inward face on {mesh.name} can expose the inside pages of a closed book.");
+                }
+            }
         }
 
         [Test]
@@ -184,32 +209,45 @@ namespace Bai25.Tests
         }
 
         [Test]
-        public void QuestScene_UsesSharedBenchAndDedicatedControls()
+        public void SharedClassroom_HasOnePlayerWithBothInputStacks()
         {
-            var vr = EditorSceneManager.OpenPreviewScene("Assets/Scenes/LabLesson25_VR.unity");
-            try
-            {
-                var roots = vr.GetRootGameObjects();
-                T Single<T>() where T : Component =>
-                    roots.SelectMany(root => root.GetComponentsInChildren<T>(true)).Single();
+            var roots = _scene.GetRootGameObjects();
+            T Single<T>() where T : Component =>
+                roots.SelectMany(root => root.GetComponentsInChildren<T>(true)).Single();
 
-                Assert.IsTrue(Single<AudioListener>().CompareTag("MainCamera"));
-                Assert.IsFalse(Single<PlayerInteractor>().enabled);
-                Assert.IsFalse(Single<Bai25.Player.FirstPersonController>().enabled);
-                Assert.IsTrue(Single<Bai25.VR.QuestVRRig>().enabled);
-                Assert.IsTrue(Single<Bai25.VR.QuestHandRayInteractor>().enabled);
-                Assert.IsTrue(Single<Bai25.VR.QuestWorldHudAdapter>().enabled);
-                var bench = Single<LabBenchController>();
-                Assert.IsNotNull(bench.transform.Find("LabNotebook").GetComponent<Collider>());
-                Assert.IsNotNull(bench.FirstAmmeterSlotTransform);
-                Assert.IsNotNull(bench.SecondAmmeterSlotTransform);
-                Assert.IsNotNull(Single<Bai25.VR.VRWallClock>());
-                Assert.IsTrue(roots.Any(r => r.GetComponentInChildren<Bai25.VR.VRInteractiveBook>(true) != null));
-            }
-            finally
-            {
-                EditorSceneManager.ClosePreviewScene(vr);
-            }
+            var player = Single<LabPlatform>();
+            Assert.IsTrue(player.enabled);
+            Assert.AreSame(player.gameObject, Single<PlayerInteractor>().gameObject);
+            Assert.AreSame(player.gameObject, Single<QuestVRRig>().gameObject);
+            Assert.IsTrue(Single<PlayerInteractor>().enabled);
+            Assert.IsTrue(Single<FirstPersonController>().enabled);
+            Assert.IsFalse(Single<QuestVRRig>().enabled);
+            Assert.IsFalse(Single<QuestHandRayInteractor>().enabled);
+            var adapter = Single<QuestWorldHudAdapter>();
+            Assert.IsFalse(adapter.enabled);
+            Assert.AreSame(Single<CrosshairHUD>().GetComponent<Canvas>(), adapter.HudCanvas);
+            var bench = Single<LabBenchController>();
+            Assert.IsNotNull(bench.transform.Find("LabNotebook").GetComponent<Collider>());
+            Assert.IsNotNull(bench.FirstAmmeterSlotTransform);
+            Assert.IsNotNull(bench.SecondAmmeterSlotTransform);
+            Assert.IsTrue(Single<VRClassroomProps>().enabled);
+            Assert.IsTrue(Single<VRWallClock>().enabled);
+            Assert.IsTrue(roots.Any(r => r.GetComponentInChildren<VRInteractiveBook>() != null));
+            Assert.IsFalse(roots.Any(r => r.name == "Room"));
+        }
+
+        [Test]
+        public void SharedClassroom_AllPropKindsHaveEnabledColliders()
+        {
+            var props = _scene.GetRootGameObjects().SelectMany(go => go.GetComponentsInChildren<VRPropInteractable>()).ToArray();
+            CollectionAssert.AreEquivalent(System.Enum.GetValues(typeof(ClassroomPropKind)), props.Select(p => p.PropKind).Distinct());
+            foreach (var prop in props)
+                Assert.IsTrue(prop.GetComponentsInChildren<Collider>().Any(c => c.enabled), prop.name);
+            var board = props.Single(p => p.PropKind == ClassroomPropKind.BlackboardDrawSurface);
+            Assert.IsNotNull(board.GetComponent<MeshCollider>());
+            Assert.AreEqual(LabDeviceKind.Blackboard, board.GetComponent<InteractableObject>().DeviceKind);
+            foreach (var book in props.Where(p => p.PropKind == ClassroomPropKind.TextbookKHTN8))
+                Assert.IsNotNull(book.GetComponent<VRPhysicsGrabbable>());
         }
 
         [Test]

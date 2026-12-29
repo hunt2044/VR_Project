@@ -6,7 +6,6 @@ namespace Bai25.Lab
 {
     public enum LessonStage
     {
-        EnterClass = 0,          // Cảnh 0: Vào lớp
         ConfigureParams = 2,     // Cảnh 2: Cấu hình tham số
         Stage1Guided = 3,        // Cảnh 3: Chặng 1 - Làm theo hướng dẫn (hàng pin thấp nhất)
         Stage2Independent = 4,   // Cảnh 4: Chặng 2 - Tự làm (đủ Bảng 25.1 & 25.2)

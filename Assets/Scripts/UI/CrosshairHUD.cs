@@ -40,15 +40,17 @@ namespace Bai25.UI
             _plate.color = InspectorLayout.Ink;
             _plate.raycastTarget = false;
             _plate.enabled = false;
-            ApplyWorldContrast();
-
             var bench = FindAnyObjectByType<Bai25.Lab.LabBenchController>();
-            var interactor = FindAnyObjectByType<Bai25.Interaction.PlayerInteractor>();
-            var player = FindAnyObjectByType<Bai25.Player.FirstPersonController>();
-            if (GetComponent<LessonHUDController>() == null && bench != null)
+            if (bench != null) ApplyWorldContrast(bench.transform);
+            var platform = FindAnyObjectByType<Bai25.Player.LabPlatform>();
+            var interactor = platform.ActiveInteractor;
+            var player = platform.GetComponent<Bai25.Player.FirstPersonController>();
+            if (bench != null)
             {
                 var lessonHud = gameObject.AddComponent<LessonHUDController>();
                 lessonHud.Initialize(bench, interactor, player);
+                if (TryGetComponent(out Bai25.VR.QuestWorldHudAdapter adapter) && adapter.enabled)
+                    adapter.Initialize(lessonHud, bench, player);
             }
             if (bench != null && bench.GetComponent<Bai25.Visuals.LabVisualEffects>() == null)
             {
@@ -62,9 +64,9 @@ namespace Bai25.UI
             }
         }
 
-        private void ApplyWorldContrast()
+        private void ApplyWorldContrast(Transform bench)
         {
-            foreach (var label in FindObjectsByType<TextMeshPro>())
+            foreach (var label in bench.GetComponentsInChildren<TextMeshPro>())
             {
                 if (_outlinedFont == null)
                 {
@@ -102,7 +104,7 @@ namespace Bai25.UI
         public void SetPrompt(string text)
         {
             if (promptText == null) return;
-            if (!_inspecting && Cursor.lockState != CursorLockMode.Locked)
+            if (!_inspecting && GetComponent<Canvas>().renderMode != RenderMode.WorldSpace && Cursor.lockState != CursorLockMode.Locked)
                 text = "Nhấp vào màn hình để điều khiển";
             text ??= string.Empty;
             if (_plate != null && promptText.text != text)

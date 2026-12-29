@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using Bai25.Lab;
 using TMPro;
 using UnityEngine;
@@ -17,23 +16,18 @@ namespace Bai25.VR
         private LabBenchController _bench;
         private TMP_FontAsset _font;
 
-        // Clean optional quick-menu toggled via Tab / M / Left Menu (NO wrist-stuck card!)
         private Canvas _menuCanvas;
         private TMP_Text _menuPhaseText;
         private TMP_Text _menuBodyText;
-        private Button _menuStartClassBtn;
-
-        // Clean initial welcome popup (dismissed immediately once user chooses)
-        private Canvas _welcomeCanvas;
 
         // Minimal contextual floating tooltip over hovered objects
         private Canvas _tooltipCanvas;
         private TMP_Text _tooltipText;
         private float _statusToastUntil;
-        private float _farWarningCooldown;
 
-        private readonly List<Canvas> _vrUiCanvases = new List<Canvas>();
-        public IReadOnlyList<Canvas> ExtraUiCanvases => _vrUiCanvases;
+        public Canvas MenuCanvas => _menuCanvas;
+        public bool IsMenuOpen => _menuCanvas != null && _menuCanvas.gameObject.activeSelf;
+        public bool HasDialog => IsMenuOpen || (_hudAdapter != null && _hudAdapter.ActiveDialog != null);
 
         public void Initialize(QuestVRRig rig, VRClassroomProps props, QuestWorldHudAdapter hudAdapter, LabBenchController bench)
         {
@@ -43,13 +37,11 @@ namespace Bai25.VR
             _bench = bench;
             _font = TMP_Settings.instance != null ? TMP_Settings.defaultFontAsset : null;
 
-            BuildWelcomePopup();
             BuildOptionalQuickMenu();
             BuildFloatingTooltip();
 
             if (_props != null)
             {
-                _props.PhaseChanged += RefreshMenuContent;
                 _props.DiscoveryUpdated += RefreshMenuContent;
                 _props.PropFeedback += ShowToast;
             }
@@ -65,7 +57,6 @@ namespace Bai25.VR
         {
             if (_props != null)
             {
-                _props.PhaseChanged -= RefreshMenuContent;
                 _props.DiscoveryUpdated -= RefreshMenuContent;
                 _props.PropFeedback -= ShowToast;
             }
@@ -106,50 +97,40 @@ namespace Bai25.VR
         private void Update()
         {
             if (_rig == null) return;
-
-            if (WasMenuTogglePressed() || (_rig.IsRealHeadsetActive && _rig.MenuDown))
+            if (HasDialog)
             {
-                ToggleQuickMenu();
+                _statusToastUntil = 0f;
+                if (_tooltipCanvas.gameObject.activeSelf) _tooltipCanvas.gameObject.SetActive(false);
             }
-
-            if (Time.unscaledTime < _statusToastUntil)
+            else if (Time.unscaledTime < _statusToastUntil)
             {
                 PositionToastInFrontOfHead();
             }
-
-            if (_props != null && _props.Phase == ClassroomPhase.ClassFocused && _bench != null)
-            {
-                float dist = Vector3.Distance(_rig.transform.position, _bench.transform.position);
-                if (dist > 4.8f && Time.unscaledTime >= _farWarningCooldown)
-                {
-                    _farWarningCooldown = Time.unscaledTime + 18f;
-                    ShowToast("Đang trong giờ thực hành — mời em quay lại bàn thí nghiệm.", 3.0f);
-                }
-            }
         }
 
-        private bool WasMenuTogglePressed()
+        public bool MenuRequested() => WasMenuTogglePressed() || (_rig.IsRealHeadsetActive && _rig.MenuDown);
+
+        private static bool WasMenuTogglePressed()
         {
 #if ENABLE_INPUT_SYSTEM
-            Keyboard kb = Keyboard.current;
-            if (kb != null && (kb.tabKey.wasPressedThisFrame || kb.mKey.wasPressedThisFrame))
-                return true;
+            return Keyboard.current != null && Keyboard.current.tabKey.wasPressedThisFrame;
 #else
-            if (Input.GetKeyDown(KeyCode.Tab) || Input.GetKeyDown(KeyCode.M))
-                return true;
+            return Input.GetKeyDown(KeyCode.Tab);
 #endif
-            return false;
         }
 
-        private void ToggleQuickMenu()
+        public void ToggleQuickMenu()
         {
             if (_menuCanvas == null) return;
             bool next = !_menuCanvas.gameObject.activeSelf;
             _menuCanvas.gameObject.SetActive(next);
             if (next)
             {
+                _props?.PauseInteractions();
                 RefreshMenuContent();
-                PositionPopupInFrontOfPlayer(_menuCanvas.transform, 1.30f);
+                if (_rig != null && _rig.RigCamera != null)
+                    QuestWorldHudAdapter.PlacePanel(_rig.RigCamera.transform,
+                        _menuCanvas.GetComponent<RectTransform>(), 1.30f, 0.00115f);
             }
         }
 
@@ -163,77 +144,11 @@ namespace Bai25.VR
 
         private void RefreshMenuContent()
         {
-            if (_props != null && _props.Phase == ClassroomPhase.ClassFocused && _welcomeCanvas != null)
-            {
-                _welcomeCanvas.gameObject.SetActive(false);
-            }
             if (_menuPhaseText == null || _menuBodyText == null || _props == null) return;
-            switch (_props.Phase)
-            {
-                case ClassroomPhase.Tutorial:
-                case ClassroomPhase.FreeExplore:
-                    _menuPhaseText.text = $"PHÒNG THÍ NGHIỆM · TỰ DO ({_props.DiscoveredCount}/{VRClassroomProps.TotalDiscoverableProps} đồ vật)";
-                    _menuBodyText.text = "Em có thể tự do khám phá đèn trần, quạt, rèm cửa, bảng vẽ phấn, đồng hồ, sách giáo khoa...\nKhi sẵn sàng, hãy cầm Phiếu thực hành trên bàn giáo viên hoặc bấm nút bên dưới.";
-                    if (_menuStartClassBtn != null) _menuStartClassBtn.gameObject.SetActive(true);
-                    break;
-                case ClassroomPhase.ClassFocused:
-                    _menuPhaseText.text = "TIẾT THỰC HÀNH BÀI 25 · ĐANG DIỄN RA";
-                    _menuBodyText.text = "Hãy tiến tới bàn thí nghiệm ở giữa phòng để lắp mạch, đo cường độ dòng điện và hiệu điện thế.";
-                    if (_menuStartClassBtn != null) _menuStartClassBtn.gameObject.SetActive(false);
-                    break;
-                case ClassroomPhase.AfterClassFree:
-                    _menuPhaseText.text = "ĐÃ HOÀN THÀNH BÀI 25";
-                    _menuBodyText.text = "Xuất sắc! Toàn bộ phòng thí nghiệm đã mở khóa tự do trở lại.";
-                    if (_menuStartClassBtn != null) _menuStartClassBtn.gameObject.SetActive(false);
-                    break;
-            }
-        }
-
-        private void BuildWelcomePopup()
-        {
-            var go = new GameObject("VRWelcomePopupCanvas");
-            _welcomeCanvas = go.AddComponent<Canvas>();
-            _welcomeCanvas.renderMode = RenderMode.WorldSpace;
-            _welcomeCanvas.worldCamera = _rig != null ? _rig.RigCamera : Camera.main;
-            go.AddComponent<GraphicRaycaster>();
-            RectTransform rt = go.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(680f, 310f);
-            rt.localScale = Vector3.one * 0.00120f;
-            PositionPopupInFrontOfPlayer(go.transform, 1.38f);
-
-            CreateBg(go.transform, new Color(0.08f, 0.14f, 0.18f, 0.88f));
-            CreateTxt("Title", go.transform, "PHÒNG THỰC HÀNH VẬT LÍ ẢO · BÀI 25", 22,
-                new Color(0.98f, 0.88f, 0.48f), TextAlignmentOptions.Center,
-                new Vector2(0.05f, 0.74f), new Vector2(0.95f, 0.92f), true);
-
-            bool isQuest = _rig != null && _rig.IsRealHeadsetActive;
-            string controlsBody = isQuest
-                ? "• Di chuyển: Cần gạt trái   ·   Xoay nhìn: Xoay đầu / Cần gạt phải\n" +
-                  "• Tương tác / Mở sách: Cò Trigger tay phải   ·   Nhấc ghế/đồ vật: Giữ nút Grip\n" +
-                  "• Bật/tắt menu nhanh bất cứ lúc nào: Nút Menu tay trái"
-                : "• Di chuyển: W A S D   ·   Xoay nhìn: Giữ chuột phải + kéo (hoặc Q, Z)\n" +
-                  "• Tương tác / Mở sách: Click chuột trái   ·   Nhấc ghế/bàn/đồ vật: Giữ phím G\n" +
-                  "• Bật/tắt menu nhanh bất cứ lúc nào: Phím Tab hoặc M";
-
-            CreateTxt("Body", go.transform, controlsBody,
-                16, new Color(0.94f, 0.96f, 0.98f), TextAlignmentOptions.Left,
-                new Vector2(0.08f, 0.30f), new Vector2(0.92f, 0.70f), false);
-
-            CreateBtn("ExploreBtn", go.transform, "Khám phá phòng học trước", new Color(0.20f, 0.48f, 0.66f, 0.96f),
-                new Vector2(0.08f, 0.08f), new Vector2(0.48f, 0.25f), 16, () =>
-                {
-                    _welcomeCanvas.gameObject.SetActive(false);
-                    _props?.CompleteTutorial();
-                });
-
-            CreateBtn("StartNowBtn", go.transform, "Bắt đầu thí nghiệm ngay", new Color(0.18f, 0.58f, 0.38f, 0.96f),
-                new Vector2(0.52f, 0.08f), new Vector2(0.92f, 0.25f), 16, () =>
-                {
-                    _welcomeCanvas.gameObject.SetActive(false);
-                    _props?.StartFocusedClass();
-                });
-
-            _vrUiCanvases.Add(_welcomeCanvas);
+            _menuPhaseText.text = $"BÀI 25   ·   {_bench.Lesson.RecordedValues.Count}/10 số đo   ·   {_props.DiscoveredCount}/{VRClassroomProps.TotalDiscoverableProps} đồ vật";
+            _menuBodyText.text = _rig.IsRealHeadsetActive
+                ? "Trigger để dùng hoặc viết phấn. Grip để cầm và thả.\nA để xem dụng cụ hoặc hướng dẫn trên bảng đen.\nB để đảo cực đồng hồ. Cần trái để đi, cần phải để xoay."
+                : "WASD để đi, giữ chuột phải để nhìn. Chuột trái để dùng hoặc viết phấn.\nGiữ G để cầm. E để xem dụng cụ hoặc hướng dẫn. R để đảo cực.\nTab mở trình đơn. H đưa bảng lại gần. M bật hoặc tắt tiếng.";
         }
 
         private void BuildOptionalQuickMenu()
@@ -242,10 +157,8 @@ namespace Bai25.VR
             _menuCanvas = go.AddComponent<Canvas>();
             _menuCanvas.renderMode = RenderMode.WorldSpace;
             _menuCanvas.worldCamera = _rig != null ? _rig.RigCamera : Camera.main;
-            go.AddComponent<GraphicRaycaster>();
             RectTransform rt = go.GetComponent<RectTransform>();
             rt.sizeDelta = new Vector2(600f, 270f);
-            rt.localScale = Vector3.one * 0.00115f;
 
             CreateBg(go.transform, new Color(0.08f, 0.14f, 0.18f, 0.90f));
             _menuPhaseText = CreateTxt("Phase", go.transform, string.Empty, 19,
@@ -255,14 +168,14 @@ namespace Bai25.VR
                 Color.white, TextAlignmentOptions.Center,
                 new Vector2(0.06f, 0.34f), new Vector2(0.94f, 0.72f), false);
 
-            _menuStartClassBtn = CreateBtn("StartClassBtn", go.transform, "Bắt đầu tiết học", new Color(0.18f, 0.58f, 0.38f, 1f),
+            CreateBtn("OpenReportBtn", go.transform, "Phiếu kết quả", new Color(0.18f, 0.58f, 0.38f, 1f),
                 new Vector2(0.06f, 0.09f), new Vector2(0.36f, 0.28f), 15, () =>
                 {
                     _menuCanvas.gameObject.SetActive(false);
-                    _props?.StartFocusedClass();
+                    _hudAdapter?.OpenReport();
                 });
 
-            CreateBtn("HudBtn", go.transform, "Kéo bảng số liệu", new Color(0.20f, 0.46f, 0.66f, 1f),
+            CreateBtn("HudBtn", go.transform, "Đưa bảng lại gần", new Color(0.20f, 0.46f, 0.66f, 1f),
                 new Vector2(0.38f, 0.09f), new Vector2(0.68f, 0.28f), 15, () =>
                 {
                     _menuCanvas.gameObject.SetActive(false);
@@ -270,11 +183,10 @@ namespace Bai25.VR
                         _hudAdapter.ToggleOrRecenter(_rig.RigCamera.transform);
                 });
 
-            CreateBtn("CloseBtn", go.transform, "Đóng [Tab]", new Color(0.42f, 0.44f, 0.48f, 1f),
+            CreateBtn("CloseBtn", go.transform, "Đóng", new Color(0.42f, 0.44f, 0.48f, 1f),
                 new Vector2(0.70f, 0.09f), new Vector2(0.94f, 0.28f), 15, () => _menuCanvas.gameObject.SetActive(false));
 
             go.SetActive(false);
-            _vrUiCanvases.Add(_menuCanvas);
         }
 
         private void BuildFloatingTooltip()
@@ -291,17 +203,6 @@ namespace Bai25.VR
             _tooltipText = CreateTxt("TipTxt", go.transform, string.Empty, 18, new Color(0.96f, 0.96f, 0.92f),
                 TextAlignmentOptions.Center, new Vector2(0.04f, 0.08f), new Vector2(0.96f, 0.92f), true);
             go.SetActive(false);
-        }
-
-        private void PositionPopupInFrontOfPlayer(Transform target, float dist)
-        {
-            if (_rig == null || _rig.RigCamera == null) return;
-            Vector3 fwd = _rig.RigCamera.transform.forward;
-            fwd.y = 0f;
-            if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
-            fwd.Normalize();
-            target.position = _rig.transform.position + Vector3.up * 1.54f + fwd * dist;
-            target.rotation = Quaternion.LookRotation(fwd, Vector3.up);
         }
 
         private static void CreateBg(Transform parent, Color color)
