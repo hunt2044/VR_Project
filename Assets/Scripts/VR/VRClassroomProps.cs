@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using Bai25.Lab;
-using TMPro;
 using UnityEngine;
 
 namespace Bai25.VR
@@ -19,54 +18,74 @@ namespace Bai25.VR
         private readonly HashSet<ClassroomPropKind> _discovered = new HashSet<ClassroomPropKind>();
         private LabBenchController _bench;
         private AudioSource _sfx;
-        private AudioClip _bellClip;
+        private AudioSource _fanHumSource;
+        private AudioClip _chimeClip;
         private AudioClip _clickClip;
         private AudioClip _scoreClip;
 
-        // Animated scene references discovered by name
+        // Animated scene references
         private Transform _fanBlades;
+        private Transform _fanKnob;
+        private Transform _lightSwitchRocker;
         private Transform _globeSphere;
         private Transform _blindsLeft;
         private Transform _blindsRight;
+        private readonly List<Transform> _blindSlats = new List<Transform>();
         private Transform _benchCover;
-        private Transform _bellBody;
+        private Vector3 _benchCoverHome;
         private Transform _spareBatteryLid;
         private Light _deskLampLight;
         private Renderer _deskLampBulb;
         private Light _benchKeySpot;
+        private Light _dirLight;
+        private Light _windowFill;
         private readonly List<Light> _ceilingLights = new List<Light>();
         private readonly List<Renderer> _ceilingTubes = new List<Renderer>();
-        private GameObject _textbookPopup;
+        private readonly List<Renderer> _windowSkies = new List<Renderer>();
+        private readonly List<(TMPro.TextMeshPro tmp, Color baseColor)> _worldLabels = new List<(TMPro.TextMeshPro, Color)>();
+        private readonly List<VRInteractiveBook> _books = new List<VRInteractiveBook>();
 
-        // Blackboard drawable surface
+        // Ambient baseline for authentic light on/off contrast
+        private Color _baseAmbSky;
+        private Color _baseAmbEq;
+        private Color _baseAmbGnd;
+
+        // Blackboard smooth chalk drawing
         private Renderer _chalkSurface;
         private Texture2D _chalkTex;
         private Color32[] _chalkCleanPixels;
+        private bool _hasLastUv;
+        private Vector2 _lastDrawUv;
 
-        // Paper toss physics
+        // Ballistic paper toss
         private GameObject _paperBall;
+        private Transform _trashBinTransform;
         private Vector3 _paperStartPos;
         private Vector3 _trashTargetPos;
         private bool _paperFlying;
         private float _paperFlightT;
         private int _trashScore;
 
-        // States
+        // Physical animation states
         private bool _lightsOn = true;
         private int _fanSpeedLevel; // 0..3
+        private float _fanCurrentDegPerSec;
+        private float _fanKnobAngle;
+        private float _switchRockerAngle = 18f;
         private bool _blindsClosed;
+        private float _blindsProgress = 0.14f;
         private int _deskLampLevel = 1; // 0..2
+        private float _deskLampCurrentIntensity = 1.4f;
         private bool _spareBoxOpen;
-        private float _globeSpinSpeed = 12f;
-        private float _bellShakeTimer;
-        private float _recessElapsed;
-        private const float AutoBellSeconds = 180f;
+        private float _spareLidAngle;
+        private float _globeSpinSpeed;
+        private float _coverSlideProgress;
+        private bool _coverHiding;
 
-        public ClassroomPhase Phase { get; private set; } = ClassroomPhase.Tutorial;
+        public ClassroomPhase Phase { get; private set; } = ClassroomPhase.FreeExplore;
         public int DiscoveredCount => _discovered.Count;
         public const int TotalDiscoverableProps = 10;
         public bool IsBenchUnlocked => Phase == ClassroomPhase.ClassFocused || Phase == ClassroomPhase.AfterClassFree;
-        public string LatestStatusMessage { get; private set; } = string.Empty;
 
         public event Action PhaseChanged;
         public event Action DiscoveryUpdated;
@@ -74,6 +93,10 @@ namespace Bai25.VR
 
         private void Start()
         {
+            _baseAmbSky = RenderSettings.ambientSkyColor;
+            _baseAmbEq = RenderSettings.ambientEquatorColor;
+            _baseAmbGnd = RenderSettings.ambientGroundColor;
+
             _bench = FindFirstObjectByType<LabBenchController>();
             if (_bench != null && _bench.Lesson != null)
             {
@@ -83,57 +106,59 @@ namespace Bai25.VR
             _sfx = gameObject.AddComponent<AudioSource>();
             _sfx.playOnAwake = false;
             _sfx.spatialBlend = 0f;
-            _bellClip = MakeBellClip();
-            _clickClip = MakeClickClip(640f, 0.06f);
-            _scoreClip = MakeClickClip(920f, 0.16f);
+            _chimeClip = MakeSchoolChimeClip();
+            _clickClip = MakeClickClip(580f, 0.045f);
+            _scoreClip = MakeClickClip(880f, 0.14f);
+
+            _fanHumSource = gameObject.AddComponent<AudioSource>();
+            _fanHumSource.clip = MakeFanHumClip();
+            _fanHumSource.loop = true;
+            _fanHumSource.volume = 0f;
+            _fanHumSource.Play();
 
             BindSceneProps();
             InitDrawableBlackboard();
-            SetBenchCoverVisible(true);
+            ApplyLightingState();
         }
 
         private void OnDestroy()
         {
             if (_bench != null && _bench.Lesson != null)
-            {
                 _bench.Lesson.StageChanged -= OnLessonStageChanged;
-            }
             if (_chalkTex != null) Destroy(_chalkTex);
-            if (_bellClip != null) Destroy(_bellClip);
+            if (_chimeClip != null) Destroy(_chimeClip);
             if (_clickClip != null) Destroy(_clickClip);
             if (_scoreClip != null) Destroy(_scoreClip);
+            if (_fanHumSource != null && _fanHumSource.clip != null) Destroy(_fanHumSource.clip);
         }
 
         public void CompleteTutorial()
         {
-            if (Phase != ClassroomPhase.Tutorial) return;
             Phase = ClassroomPhase.FreeExplore;
-            _recessElapsed = 0f;
-            SetBenchCoverVisible(true);
             PhaseChanged?.Invoke();
-            Notify("Giờ ra chơi! Em hãy tự do khám phá 10 đồ vật trong phòng, bấm chuông vàng trên tường khi sẵn sàng vào tiết.");
+            Notify("Em hãy tự do khám phá phòng học! Khi sẵn sàng thực hành, mở tấm phủ bàn thí nghiệm hoặc cầm Phiếu thực hành.");
         }
 
         public void StartFocusedClass()
         {
             if (Phase == ClassroomPhase.ClassFocused) return;
             Phase = ClassroomPhase.ClassFocused;
-            _bellShakeTimer = 1.1f;
-            if (_bellClip != null && _sfx != null) _sfx.PlayOneShot(_bellClip, 0.75f);
+            if (_chimeClip != null && _sfx != null) _sfx.PlayOneShot(_chimeClip, 0.65f);
 
-            SetBenchCoverVisible(false);
-            if (_textbookPopup != null) _textbookPopup.SetActive(false);
+            _coverHiding = true;
+            foreach (var b in _books) b?.CloseBook();
 
-            // Focus lighting onto the lab bench
-            ApplyRoomLights(true, focusedMode: true);
+            ApplyLightingState();
             if (_bench != null && _bench.Lesson != null && _bench.Lesson.Stage == LessonStage.EnterClass)
             {
                 _bench.Lesson.StartClass();
             }
 
             PhaseChanged?.Invoke();
-            Notify("Reng reng! Vào tiết thực hành Bài 25. Đèn bàn thí nghiệm đã bật sáng — mời em quay về bàn!");
+            Notify("Bắt đầu tiết thực hành Bài 25! Bàn thí nghiệm đã mở, mời em tiến tới kiểm tra dụng cụ.");
         }
+
+        public void EndChalkStroke() => _hasLastUv = false;
 
         private void OnLessonStageChanged()
         {
@@ -141,9 +166,9 @@ namespace Bai25.VR
                 Phase == ClassroomPhase.ClassFocused)
             {
                 Phase = ClassroomPhase.AfterClassFree;
-                ApplyRoomLights(true, focusedMode: false);
+                ApplyLightingState();
                 PhaseChanged?.Invoke();
-                Notify("Hoàn thành tiết học! Toàn bộ đồ vật trong phòng đã được mở khóa trở lại.");
+                Notify("Đã hoàn thành Bài 25! Cả phòng thí nghiệm đã mở tự do trở lại.");
             }
         }
 
@@ -155,35 +180,32 @@ namespace Bai25.VR
                 prop.PropKind != ClassroomPropKind.ClassBell &&
                 prop.PropKind != ClassroomPropKind.TextbookKHTN8)
             {
-                Notify("Đang trong giờ thực hành tập trung! Hãy quay lại bàn thí nghiệm (hoàn thành xong sẽ mở lại đồ chơi).");
+                Notify("Đang trong giờ thực hành — hoàn thành xong bài đo sẽ mở khóa lại đồ vật này.");
                 return false;
             }
 
-            ClassroomPropKind discoveryKey = prop.PropKind == ClassroomPropKind.BlackboardEraser
+            ClassroomPropKind key = prop.PropKind == ClassroomPropKind.BlackboardEraser
                 ? ClassroomPropKind.BlackboardDrawSurface
                 : prop.PropKind;
-            if (_discovered.Add(discoveryKey))
-            {
-                DiscoveryUpdated?.Invoke();
-            }
+            if (_discovered.Add(key)) DiscoveryUpdated?.Invoke();
 
             switch (prop.PropKind)
             {
                 case ClassroomPropKind.CeilingLightSwitch:
                     _lightsOn = !_lightsOn;
-                    ApplyRoomLights(_lightsOn, Phase == ClassroomPhase.ClassFocused);
+                    ApplyLightingState();
                     PlayClick();
-                    Notify(_lightsOn ? "Đã BẬT đèn trần phòng học." : "Đã TẮT đèn trần — quan sát ánh sáng từ cửa sổ và đèn bàn!");
+                    Notify(_lightsOn ? "Đã BẬT hệ thống đèn trần phòng thí nghiệm." : "Đã TẮT đèn trần phòng thí nghiệm.");
                     return true;
 
                 case ClassroomPropKind.CeilingFanControl:
                     _fanSpeedLevel = (_fanSpeedLevel + 1) % 4;
                     PlayClick();
-                    Notify(_fanSpeedLevel == 0 ? "Quạt trần: TẮT." : $"Quạt trần: Tốc độ số {_fanSpeedLevel}/3.");
+                    Notify(_fanSpeedLevel == 0 ? "Quạt trần: Tắt (cánh đang giảm tốc dừng dần)." : $"Quạt trần: Số {_fanSpeedLevel}/3.");
                     return true;
 
                 case ClassroomPropKind.BlackboardDrawSurface:
-                    DrawChalkAt(hit.textureCoord);
+                    DrawChalkStroke(hit.textureCoord);
                     return true;
 
                 case ClassroomPropKind.BlackboardEraser:
@@ -194,43 +216,43 @@ namespace Bai25.VR
 
                 case ClassroomPropKind.WindowBlinds:
                     _blindsClosed = !_blindsClosed;
-                    ApplyBlinds();
+                    ApplyLightingState();
                     PlayClick();
-                    Notify(_blindsClosed ? "Đã kéo ĐÓNG rèm cửa sổ." : "Đã kéo MỞ rèm cửa sổ đón ánh sáng.");
+                    Notify(_blindsClosed ? "Đang kéo đóng rèm cửa sổ..." : "Đang kéo mở rèm đón ánh sáng tự nhiên...");
                     return true;
 
                 case ClassroomPropKind.TeacherDeskLamp:
                     _deskLampLevel = (_deskLampLevel + 1) % 3;
-                    ApplyDeskLamp();
                     PlayClick();
-                    string[] lv = { "TẮT", "Sáng nhẹ (50%)", "Sáng mạnh (100%)" };
+                    string[] lv = { "Tắt", "Sáng dịu (50%)", "Sáng rõ (100%)" };
                     Notify($"Đèn bàn giáo viên: {lv[_deskLampLevel]}.");
                     return true;
 
                 case ClassroomPropKind.TextbookKHTN8:
-                    if (_textbookPopup != null)
+                    VRInteractiveBook book = prop.GetComponentInParent<VRInteractiveBook>();
+                    if (book != null)
                     {
-                        bool next = !_textbookPopup.activeSelf;
-                        _textbookPopup.SetActive(next);
+                        foreach (var other in _books)
+                        {
+                            if (other != null && other != book) other.CloseBook();
+                        }
+                        Transform camT = Camera.main != null ? Camera.main.transform : transform;
+                        bool opened = book.ToggleRead(camT);
                         PlayClick();
-                        Notify(next ? "Đã mở Sách giáo khoa KHTN 8 – Tóm tắt Bài 25." : "Đã gấp sách giáo khoa.");
+                        Notify(opened ? $"Đang mở đọc: {book.BookTitle} (bấm lần nữa để gấp sách đặt lại)." : $"Đã gấp {book.BookTitle}.");
                     }
                     return true;
 
                 case ClassroomPropKind.SpareBatteryBox:
                     _spareBoxOpen = !_spareBoxOpen;
-                    if (_spareBatteryLid != null)
-                    {
-                        _spareBatteryLid.localRotation = _spareBoxOpen ? Quaternion.Euler(-85f, 0f, 0f) : Quaternion.identity;
-                    }
                     PlayClick();
-                    Notify(_spareBoxOpen ? "Hộp pin dự phòng 1,5 V (4 viên) — chú ý cực (+) có núm kim loại nhô lên." : "Đã đóng hộp pin dự phòng.");
+                    Notify(_spareBoxOpen ? "Mở hộp pin dự phòng 1,5 V (4 viên)." : "Đóng nắp hộp pin dự phòng.");
                     return true;
 
                 case ClassroomPropKind.GlobeModel:
-                    _globeSpinSpeed = 240f;
+                    _globeSpinSpeed = Mathf.Min(_globeSpinSpeed + 190f, 340f);
                     PlayClick();
-                    Notify("Quả địa cầu đang xoay!");
+                    Notify("Quả địa cầu đang xoay tự do!");
                     return true;
 
                 case ClassroomPropKind.TrashPaperGame:
@@ -244,9 +266,7 @@ namespace Bai25.VR
                     }
                     else
                     {
-                        _bellShakeTimer = 0.7f;
-                        if (_bellClip != null && _sfx != null) _sfx.PlayOneShot(_bellClip, 0.55f);
-                        Notify("Chuông đã reo — tiết học đang diễn ra!");
+                        Notify("Tiết thực hành Bài 25 đang diễn ra tại bàn thí nghiệm.");
                     }
                     return true;
             }
@@ -255,84 +275,242 @@ namespace Bai25.VR
 
         private void Update()
         {
-            if (Phase == ClassroomPhase.FreeExplore)
+            float dt = Time.deltaTime;
+            UpdateFanPhysics(dt);
+            UpdateSwitchAndBlinds(dt);
+            UpdateDeskLampAndBox(dt);
+            UpdateGlobeAndCover(dt);
+            UpdatePaperBall(dt);
+        }
+
+        private void UpdateFanPhysics(float dt)
+        {
+            float[] targetDegPerSec = { 0f, 150f, 270f, 410f };
+            float target = targetDegPerSec[_fanSpeedLevel];
+            float accel = target > _fanCurrentDegPerSec ? 115f : 58f; // Realistic spin-up & coast-down inertia
+            _fanCurrentDegPerSec = Mathf.MoveTowards(_fanCurrentDegPerSec, target, accel * dt);
+
+            if (_fanBlades != null && _fanCurrentDegPerSec > 0.2f)
             {
-                _recessElapsed += Time.deltaTime;
-                if (_recessElapsed >= AutoBellSeconds)
+                _fanBlades.Rotate(Vector3.up, _fanCurrentDegPerSec * dt, Space.Self);
+            }
+            if (_fanKnob != null)
+            {
+                _fanKnobAngle = Mathf.Lerp(_fanKnobAngle, _fanSpeedLevel * 60f, dt * 10f);
+                _fanKnob.localRotation = Quaternion.Euler(0f, 0f, -_fanKnobAngle);
+            }
+            if (_fanHumSource != null)
+            {
+                float norm = _fanCurrentDegPerSec / 410f;
+                _fanHumSource.volume = norm * 0.09f;
+                _fanHumSource.pitch = 0.75f + norm * 0.55f;
+            }
+        }
+
+        private void UpdateSwitchAndBlinds(float dt)
+        {
+            if (_lightSwitchRocker != null)
+            {
+                float targetAng = _lightsOn ? 18f : -18f;
+                _switchRockerAngle = Mathf.Lerp(_switchRockerAngle, targetAng, dt * 16f);
+                _lightSwitchRocker.localRotation = Quaternion.Euler(_switchRockerAngle, 0f, 0f);
+            }
+
+            float targetBlind = _blindsClosed ? 1.0f : 0.14f;
+            if (Mathf.Abs(_blindsProgress - targetBlind) > 0.002f)
+            {
+                _blindsProgress = Mathf.MoveTowards(_blindsProgress, targetBlind, dt * 1.15f);
+                if (_blindsLeft != null) _blindsLeft.localScale = new Vector3(1f, _blindsProgress, 1f);
+                if (_blindsRight != null) _blindsRight.localScale = new Vector3(1f, _blindsProgress, 1f);
+                float slatTilt = Mathf.Lerp(8f, 70f, Mathf.InverseLerp(0.14f, 1.0f, _blindsProgress));
+                for (int i = 0; i < _blindSlats.Count; i++)
                 {
-                    StartFocusedClass();
+                    if (_blindSlats[i] != null) _blindSlats[i].localRotation = Quaternion.Euler(slatTilt, 0f, 0f);
                 }
             }
+        }
 
-            if (_fanBlades != null && _fanSpeedLevel > 0)
+        private void UpdateDeskLampAndBox(float dt)
+        {
+            float targetLamp = _deskLampLevel == 0 ? 0f : (_deskLampLevel == 1 ? 1.5f : 3.4f);
+            _deskLampCurrentIntensity = Mathf.Lerp(_deskLampCurrentIntensity, targetLamp, dt * 8f);
+            if (_deskLampLight != null) _deskLampLight.intensity = _deskLampCurrentIntensity;
+            if (_deskLampBulb != null && _deskLampBulb.material != null && _deskLampBulb.material.HasProperty("_EmissionColor"))
             {
-                _fanBlades.Rotate(Vector3.up, _fanSpeedLevel * 190f * Time.deltaTime, Space.Self);
+                _deskLampBulb.material.SetColor("_EmissionColor", new Color(1f, 0.86f, 0.48f) * (_deskLampCurrentIntensity * 1.1f));
+                if (_deskLampCurrentIntensity > 0.03f) _deskLampBulb.material.EnableKeyword("_EMISSION");
+                else _deskLampBulb.material.DisableKeyword("_EMISSION");
             }
 
-            if (_globeSphere != null)
+            if (_spareBatteryLid != null)
             {
-                _globeSphere.Rotate(Vector3.up, _globeSpinSpeed * Time.deltaTime, Space.Self);
-                _globeSpinSpeed = Mathf.Lerp(_globeSpinSpeed, 10f, Time.deltaTime * 1.1f);
+                float targetLid = _spareBoxOpen ? -88f : 0f;
+                _spareLidAngle = Mathf.Lerp(_spareLidAngle, targetLid, dt * 9f);
+                _spareBatteryLid.localRotation = Quaternion.Euler(_spareLidAngle, 0f, 0f);
+            }
+        }
+
+        private void UpdateGlobeAndCover(float dt)
+        {
+            if (_globeSphere != null && _globeSpinSpeed > 0.1f)
+            {
+                _globeSphere.Rotate(Vector3.up, _globeSpinSpeed * dt, Space.Self);
+                _globeSpinSpeed *= Mathf.Exp(-0.85f * dt); // Natural bearing friction decay
+                if (_globeSpinSpeed < 0.25f) _globeSpinSpeed = 0f;
             }
 
-            if (_bellShakeTimer > 0f && _bellBody != null)
+            if (_coverHiding && _benchCover != null && _benchCover.gameObject.activeSelf)
             {
-                _bellShakeTimer -= Time.deltaTime;
-                float ang = _bellShakeTimer > 0f ? Mathf.Sin(Time.time * 42f) * 14f : 0f;
-                _bellBody.localRotation = Quaternion.Euler(0f, 0f, ang);
+                _coverSlideProgress += dt * 1.8f;
+                float ease = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(_coverSlideProgress));
+                _benchCover.position = _benchCoverHome + Vector3.up * (ease * 0.24f) + Vector3.forward * (ease * 0.35f);
+                _benchCover.localScale = Vector3.Lerp(Vector3.one, new Vector3(0.95f, 0.05f, 0.15f), ease);
+                if (_coverSlideProgress >= 1f) _benchCover.gameObject.SetActive(false);
             }
+        }
 
-            if (_paperFlying && _paperBall != null)
+        private void UpdatePaperBall(float dt)
+        {
+            if (!_paperFlying || _paperBall == null) return;
+            _paperFlightT += dt * 1.35f;
+            if (_paperFlightT <= 1f)
             {
-                _paperFlightT += Time.deltaTime * 1.45f;
-                float t = Mathf.Clamp01(_paperFlightT);
+                float t = _paperFlightT;
                 Vector3 pos = Vector3.Lerp(_paperStartPos, _trashTargetPos, t);
-                pos.y += Mathf.Sin(t * Mathf.PI) * 0.65f;
+                pos.y += Mathf.Sin(t * Mathf.PI) * 0.72f;
                 _paperBall.transform.position = pos;
-                _paperBall.transform.Rotate(Vector3.right, 360f * Time.deltaTime);
+                _paperBall.transform.Rotate(new Vector3(420f, 180f, 0f) * dt);
+            }
+            else if (_paperFlightT <= 1.25f)
+            {
+                // Soft drop into bottom of hollow bin
+                float b = (_paperFlightT - 1f) / 0.25f;
+                Vector3 bottom = _trashTargetPos - Vector3.up * 0.26f;
+                _paperBall.transform.position = Vector3.Lerp(_trashTargetPos, bottom, b * b);
+            }
+            else
+            {
+                _paperFlying = false;
+                _trashScore++;
+                if (_scoreClip != null && _sfx != null) _sfx.PlayOneShot(_scoreClip, 0.65f);
+                _paperBall.transform.position = _paperStartPos;
+                Notify($"Trúng thùng rác! Tổng số lần ném trúng: {_trashScore}.");
+            }
+        }
 
-                if (t >= 1f)
-                {
-                    _paperFlying = false;
-                    _trashScore++;
-                    if (_scoreClip != null && _sfx != null) _sfx.PlayOneShot(_scoreClip, 0.7f);
-                    Notify($"Vào giỏ! Điểm ném giấy: {_trashScore} lần trúng.");
-                }
+        private void ApplyLightingState()
+        {
+            bool focused = Phase == ClassroomPhase.ClassFocused;
+            float ceilFactor = !_lightsOn ? 0f : (focused ? 0.50f : 1.0f);
+            float sunFactor = _blindsClosed ? 0.12f : 1.0f;
+
+            // Real dramatic darkness when ceiling lights are off (especially with blinds closed!)
+            float ambScale = Mathf.Clamp(ceilFactor * 0.72f + sunFactor * 0.24f, 0.05f, 1.0f);
+            RenderSettings.ambientSkyColor = _baseAmbSky * ambScale;
+            RenderSettings.ambientEquatorColor = _baseAmbEq * ambScale;
+            RenderSettings.ambientGroundColor = _baseAmbGnd * ambScale;
+            RenderSettings.reflectionIntensity = Mathf.Lerp(0.10f, 1.0f, ambScale);
+
+            foreach (Light l in _ceilingLights)
+            {
+                if (l != null) l.intensity = 1.65f * ceilFactor;
+            }
+            Color tubeEm = new Color(1.0f, 0.98f, 0.92f) * (ceilFactor * 1.9f);
+            foreach (Renderer r in _ceilingTubes)
+            {
+                if (r == null || r.material == null || !r.material.HasProperty("_EmissionColor")) continue;
+                r.material.SetColor("_EmissionColor", tubeEm);
+                if (ceilFactor > 0.01f) r.material.EnableKeyword("_EMISSION");
+                else r.material.DisableKeyword("_EMISSION");
+            }
+
+            if (_dirLight != null) _dirLight.intensity = Mathf.Lerp(0.04f, 0.72f, sunFactor * (_lightsOn ? 1f : 0.45f));
+            if (_windowFill != null) _windowFill.intensity = Mathf.Lerp(0.03f, 0.55f, sunFactor);
+
+            Color skyEm = new Color(0.78f, 0.89f, 1.0f) * Mathf.Lerp(0.18f, 1.15f, sunFactor);
+            foreach (Renderer w in _windowSkies)
+            {
+                if (w != null && w.material != null && w.material.HasProperty("_EmissionColor"))
+                    w.material.SetColor("_EmissionColor", skyEm);
+            }
+
+            if (_benchKeySpot != null)
+            {
+                _benchKeySpot.intensity = focused ? 4.2f : (_lightsOn ? 2.0f : 0.15f);
+            }
+
+            // Dim all unlit 3D wall signs, poster captions & labels with room light so nothing glows neon in the dark!
+            float textDim = Mathf.Lerp(0.10f, 1.0f, ambScale);
+            for (int i = 0; i < _worldLabels.Count; i++)
+            {
+                var entry = _worldLabels[i];
+                if (entry.tmp == null) continue;
+                Color c = entry.baseColor * textDim;
+                c.a = entry.baseColor.a;
+                entry.tmp.color = c;
             }
         }
 
         private void BindSceneProps()
         {
             _fanBlades = GameObject.Find("Prop_CeilingFan_Blades")?.transform;
+            _fanKnob = GameObject.Find("Prop_FanControl_Knob")?.transform;
+            _lightSwitchRocker = GameObject.Find("Prop_LightSwitch_Rocker")?.transform;
             _globeSphere = GameObject.Find("Prop_Globe_Sphere")?.transform;
             _blindsLeft = GameObject.Find("Prop_Blinds_Left")?.transform;
             _blindsRight = GameObject.Find("Prop_Blinds_Right")?.transform;
+            CollectBlindSlats(_blindsLeft);
+            CollectBlindSlats(_blindsRight);
+
             _benchCover = GameObject.Find("Prop_LabBenchCover")?.transform;
-            _bellBody = GameObject.Find("Prop_ClassBell_Dome")?.transform;
+            if (_benchCover != null) _benchCoverHome = _benchCover.position;
             _spareBatteryLid = GameObject.Find("Prop_BatteryBox_Lid")?.transform;
-            _textbookPopup = GameObject.Find("Prop_Textbook_OpenPanel");
-            if (_textbookPopup != null) _textbookPopup.SetActive(false);
 
-            GameObject lampGo = GameObject.Find("Prop_DeskLamp_Light");
-            if (lampGo != null) _deskLampLight = lampGo.GetComponent<Light>();
-            GameObject bulbGo = GameObject.Find("Prop_DeskLamp_Bulb");
-            if (bulbGo != null) _deskLampBulb = bulbGo.GetComponent<Renderer>();
+            _books.Clear();
+            _books.AddRange(FindObjectsByType<VRInteractiveBook>(FindObjectsSortMode.None));
 
-            GameObject spotGo = GameObject.Find("BenchKeySpot");
-            if (spotGo != null) _benchKeySpot = spotGo.GetComponent<Light>();
+            _worldLabels.Clear();
+            GameObject roomRoot = GameObject.Find("VR_UpgradedClassroom");
+            if (roomRoot != null)
+            {
+                foreach (var tmp in roomRoot.GetComponentsInChildren<TMPro.TextMeshPro>(true))
+                {
+                    if (tmp != null) _worldLabels.Add((tmp, tmp.color));
+                }
+            }
+
+            _deskLampLight = GameObject.Find("Prop_DeskLamp_Light")?.GetComponent<Light>();
+            _deskLampBulb = GameObject.Find("Prop_DeskLamp_Bulb")?.GetComponent<Renderer>();
+            _benchKeySpot = GameObject.Find("BenchKeySpot")?.GetComponent<Light>();
+            _windowFill = GameObject.Find("WindowCoolFill")?.GetComponent<Light>();
 
             _paperBall = GameObject.Find("Prop_PaperBall");
             GameObject trashGo = GameObject.Find("Prop_TrashBin");
             if (_paperBall != null) _paperStartPos = _paperBall.transform.position;
-            if (trashGo != null) _trashTargetPos = trashGo.transform.position + Vector3.up * 0.34f;
+            if (trashGo != null)
+            {
+                _trashBinTransform = trashGo.transform;
+                _trashTargetPos = trashGo.transform.position + Vector3.up * 0.42f;
+            }
 
             foreach (Light l in FindObjectsByType<Light>(FindObjectsSortMode.None))
             {
-                if (l.name.Contains("CeilingLight")) _ceilingLights.Add(l);
+                if (l.type == LightType.Directional) _dirLight = l;
+                else if (l.name.Contains("VR_CeilingLight")) _ceilingLights.Add(l);
             }
             foreach (Renderer r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
             {
-                if (r.name.Contains("CeilingTube")) _ceilingTubes.Add(r);
+                if (r.name.Contains("VR_CeilingTube")) _ceilingTubes.Add(r);
+                else if (r.name.Contains("_Sky")) _windowSkies.Add(r);
+            }
+        }
+
+        private void CollectBlindSlats(Transform root)
+        {
+            if (root == null) return;
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name.StartsWith("Slat_")) _blindSlats.Add(t);
             }
         }
 
@@ -343,8 +521,8 @@ namespace Bai25.VR
             _chalkSurface = go.GetComponent<Renderer>();
             if (_chalkSurface == null) return;
 
-            _chalkTex = new Texture2D(256, 128, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
-            _chalkCleanPixels = new Color32[256 * 128];
+            _chalkTex = new Texture2D(512, 256, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
+            _chalkCleanPixels = new Color32[512 * 256];
             var baseCol = new Color32(18, 52, 34, 255);
             for (int i = 0; i < _chalkCleanPixels.Length; i++) _chalkCleanPixels[i] = baseCol;
             _chalkTex.SetPixels32(_chalkCleanPixels);
@@ -353,30 +531,50 @@ namespace Bai25.VR
             Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
             var mat = new Material(lit) { mainTexture = _chalkTex };
             if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", _chalkTex);
-            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.12f);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.14f);
             _chalkSurface.material = mat;
         }
 
-        private void DrawChalkAt(Vector2 uv)
+        private void DrawChalkStroke(Vector2 uv)
         {
             if (_chalkTex == null) return;
-            int cx = Mathf.Clamp(Mathf.RoundToInt(uv.x * (_chalkTex.width - 1)), 0, _chalkTex.width - 1);
-            int cy = Mathf.Clamp(Mathf.RoundToInt(uv.y * (_chalkTex.height - 1)), 0, _chalkTex.height - 1);
+            int x1 = Mathf.Clamp(Mathf.RoundToInt(uv.x * (_chalkTex.width - 1)), 0, _chalkTex.width - 1);
+            int y1 = Mathf.Clamp(Mathf.RoundToInt(uv.y * (_chalkTex.height - 1)), 0, _chalkTex.height - 1);
+
+            if (_hasLastUv && Vector2.Distance(_lastDrawUv, uv) < 0.18f)
+            {
+                int x0 = Mathf.Clamp(Mathf.RoundToInt(_lastDrawUv.x * (_chalkTex.width - 1)), 0, _chalkTex.width - 1);
+                int y0 = Mathf.Clamp(Mathf.RoundToInt(_lastDrawUv.y * (_chalkTex.height - 1)), 0, _chalkTex.height - 1);
+                int steps = Mathf.Max(1, Mathf.Max(Mathf.Abs(x1 - x0), Mathf.Abs(y1 - y0)));
+                for (int i = 0; i <= steps; i++)
+                {
+                    float f = i / (float)steps;
+                    StampChalkDot(Mathf.RoundToInt(Mathf.Lerp(x0, x1, f)), Mathf.RoundToInt(Mathf.Lerp(y0, y1, f)));
+                }
+            }
+            else
+            {
+                StampChalkDot(x1, y1);
+            }
+
+            _lastDrawUv = uv;
+            _hasLastUv = true;
+            _chalkTex.Apply();
+        }
+
+        private void StampChalkDot(int cx, int cy)
+        {
             const int r = 3;
             for (int dy = -r; dy <= r; dy++)
             {
                 for (int dx = -r; dx <= r; dx++)
                 {
                     if (dx * dx + dy * dy > r * r) continue;
-                    int px = cx + dx;
-                    int py = cy + dy;
+                    int px = cx + dx, py = cy + dy;
                     if (px >= 0 && px < _chalkTex.width && py >= 0 && py < _chalkTex.height)
-                    {
                         _chalkTex.SetPixel(px, py, new Color(0.95f, 0.96f, 0.92f, 1f));
-                    }
                 }
             }
-            _chalkTex.Apply();
         }
 
         private void ClearChalkboard()
@@ -386,85 +584,59 @@ namespace Bai25.VR
             _chalkTex.Apply();
         }
 
-        private void ApplyRoomLights(bool on, bool focusedMode)
-        {
-            float mult = !on ? 0f : (focusedMode ? 0.55f : 1.0f);
-            foreach (Light l in _ceilingLights)
-            {
-                if (l != null) l.intensity = 1.25f * mult;
-            }
-            Color tubeEm = on ? new Color(1.0f, 0.98f, 0.92f) * (focusedMode ? 0.9f : 1.55f) : Color.black;
-            foreach (Renderer r in _ceilingTubes)
-            {
-                if (r != null && r.material != null && r.material.HasProperty("_EmissionColor"))
-                {
-                    r.material.SetColor("_EmissionColor", tubeEm);
-                }
-            }
-            if (_benchKeySpot != null)
-            {
-                _benchKeySpot.intensity = focusedMode ? 3.8f : (on ? 2.4f : 0.8f);
-            }
-            RenderSettings.ambientIntensity = on ? (focusedMode ? 0.78f : 1.0f) : 0.35f;
-        }
-
-        private void ApplyBlinds()
-        {
-            float scaleY = _blindsClosed ? 1.0f : 0.18f;
-            if (_blindsLeft != null) _blindsLeft.localScale = new Vector3(1f, scaleY, 1f);
-            if (_blindsRight != null) _blindsRight.localScale = new Vector3(1f, scaleY, 1f);
-        }
-
-        private void ApplyDeskLamp()
-        {
-            float intensity = _deskLampLevel == 0 ? 0f : (_deskLampLevel == 1 ? 1.1f : 2.6f);
-            if (_deskLampLight != null) _deskLampLight.intensity = intensity;
-            if (_deskLampBulb != null && _deskLampBulb.material != null && _deskLampBulb.material.HasProperty("_EmissionColor"))
-            {
-                _deskLampBulb.material.SetColor("_EmissionColor", new Color(1f, 0.86f, 0.45f) * intensity);
-                if (intensity > 0f) _deskLampBulb.material.EnableKeyword("_EMISSION");
-                else _deskLampBulb.material.DisableKeyword("_EMISSION");
-            }
-        }
-
         private void LaunchPaperBall()
         {
             if (_paperBall == null || _paperFlying) return;
-            _paperBall.transform.position = _paperStartPos;
+            _paperStartPos = _paperBall.transform.position;
+            if (_trashBinTransform != null) _trashTargetPos = _trashBinTransform.position + Vector3.up * 0.42f;
             _paperFlightT = 0f;
             _paperFlying = true;
             PlayClick();
         }
 
-        private void SetBenchCoverVisible(bool visible)
-        {
-            if (_benchCover != null) _benchCover.gameObject.SetActive(visible);
-        }
-
         private void PlayClick()
         {
-            if (_clickClip != null && _sfx != null) _sfx.PlayOneShot(_clickClip, 0.65f);
+            if (_clickClip != null && _sfx != null) _sfx.PlayOneShot(_clickClip, 0.55f);
         }
 
-        private void Notify(string msg)
-        {
-            LatestStatusMessage = msg;
-            PropFeedback?.Invoke(msg);
-        }
+        private void Notify(string msg) => PropFeedback?.Invoke(msg);
 
-        private static AudioClip MakeBellClip()
+        private static AudioClip MakeSchoolChimeClip()
         {
             const int sr = 22050;
-            int n = sr;
+            float[] notes = { 523.25f, 659.25f, 783.99f }; // Gentle C5-E5-G5 school intercom chime
+            int noteLen = sr / 3;
+            var data = new float[noteLen * 3];
+            for (int n = 0; n < 3; n++)
+            {
+                for (int i = 0; i < noteLen; i++)
+                {
+                    float t = i / (float)sr;
+                    float env = Mathf.Exp(-t * 4.5f) * Mathf.Min(1f, t * 40f);
+                    data[n * noteLen + i] = (Mathf.Sin(2f * Mathf.PI * notes[n] * t) * 0.7f +
+                                             Mathf.Sin(4f * Mathf.PI * notes[n] * t) * 0.2f) * env * 0.38f;
+                }
+            }
+            AudioClip clip = AudioClip.Create("Sfx_SchoolChime", data.Length, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip MakeFanHumClip()
+        {
+            const int sr = 22050;
+            int n = sr * 2;
             var data = new float[n];
+            float smooth = 0f;
+            var rng = new System.Random(42);
             for (int i = 0; i < n; i++)
             {
-                float t = (float)i / sr;
-                float ring = Mathf.Abs(Mathf.Sin(t * 22f * Mathf.PI));
-                float tone = Mathf.Sin(2f * Mathf.PI * 1046f * t) * 0.55f + Mathf.Sin(2f * Mathf.PI * 1568f * t) * 0.35f;
-                data[i] = tone * ring * Mathf.Pow(1f - t, 1.3f) * 0.45f;
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                smooth = smooth * 0.94f + white * 0.06f;
+                float hum = Mathf.Sin(2f * Mathf.PI * 52f * (i / (float)sr)) * 0.12f;
+                data[i] = (smooth * 0.85f + hum) * 0.5f;
             }
-            AudioClip clip = AudioClip.Create("Sfx_ClassBell", n, 1, sr, false);
+            AudioClip clip = AudioClip.Create("Sfx_FanAirflow", n, 1, sr, false);
             clip.SetData(data, 0);
             return clip;
         }
