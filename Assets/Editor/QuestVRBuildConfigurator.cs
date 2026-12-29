@@ -14,19 +14,19 @@ namespace Bai25.Editor
 {
     public static class QuestVRBuildConfigurator
     {
-        private const string PreviewMenu = "Tools/VR/Simulate Quest in Play Mode";
+        private const string DeviceMenu = "Tools/VR/XR Device Simulator";
 
-        [MenuItem(PreviewMenu)]
-        private static void TogglePreview()
+        [MenuItem(DeviceMenu)]
+        private static void ToggleDeviceSimulator()
         {
-            LabPlatform.SimulateQuest = !LabPlatform.SimulateQuest;
-            Menu.SetChecked(PreviewMenu, LabPlatform.SimulateQuest);
+            LabPlatform.UseDeviceSimulator = !LabPlatform.UseDeviceSimulator;
+            Menu.SetChecked(DeviceMenu, LabPlatform.UseDeviceSimulator);
         }
 
-        [MenuItem(PreviewMenu, true)]
-        private static bool CanTogglePreview()
+        [MenuItem(DeviceMenu, true)]
+        private static bool CanToggleDeviceSimulator()
         {
-            Menu.SetChecked(PreviewMenu, LabPlatform.SimulateQuest);
+            Menu.SetChecked(DeviceMenu, LabPlatform.UseDeviceSimulator);
             return !EditorApplication.isPlayingOrWillChangePlaymode;
         }
 
@@ -36,36 +36,7 @@ namespace Bai25.Editor
                 throw new BuildFailedException($"Missing shared lab scene: {SceneBuilder.ScenePath}");
         }
 
-        [MenuItem("Tools/VR/1. Build PC VR Simulator (Builds/QuestSimulator_PC)")]
-        public static void BuildPcVrSimulator()
-        {
-            if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
-            {
-                EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64);
-            }
-            RequireLabScene();
-
-            const string outDir = "Builds/QuestSimulator_PC";
-            Directory.CreateDirectory(outDir);
-
-            ConfigureXrInitOnStart(BuildTargetGroup.Standalone, false);
-
-            var options = new BuildPlayerOptions
-            {
-                scenes = new[] { SceneBuilder.ScenePath },
-                locationPathName = Path.Combine(outDir, "Bai25_VR_Simulator.exe"),
-                extraScriptingDefines = new[] { "BAI25_QUEST_SIMULATOR" },
-                target = BuildTarget.StandaloneWindows64,
-                options = BuildOptions.None
-            };
-
-            var report = BuildPipeline.BuildPlayer(options);
-            if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
-                throw new BuildFailedException($"Quest build {report.summary.result}: {report.summary.totalErrors} errors.");
-            Debug.Log($"[QuestVR] PC VR Simulator Build: {report.summary.result} (Errors: {report.summary.totalErrors}, Size: {report.summary.totalSize / (1024f * 1024f):F2} MB)");
-        }
-
-        [MenuItem("Tools/VR/2. Build Meta Quest APK (Builds/Quest/Bai25_MetaQuest.apk)")]
+        [MenuItem("Tools/VR/Build Meta Quest APK (Builds/Quest/Bai25_MetaQuest.apk)")]
         public static void BuildMetaQuestApk()
         {
             RequireLabScene();
@@ -90,13 +61,6 @@ namespace Bai25.Editor
             Debug.Log($"[QuestVR] Meta Quest APK Build: {report.summary.result} (Errors: {report.summary.totalErrors}, Size: {report.summary.totalSize / (1024f * 1024f):F2} MB)");
         }
 
-        [MenuItem("Tools/VR/3. Build Both PC Simulator + Meta Quest APK")]
-        public static void BuildAllVrTargets()
-        {
-            BuildPcVrSimulator();
-            BuildMetaQuestApk();
-        }
-
         private static void ConfigureAndroidOpenXrForQuest()
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
@@ -116,7 +80,7 @@ namespace Bai25.Editor
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.OpenGLES3 });
 
-            ConfigureXrInitOnStart(BuildTargetGroup.Android, true);
+            EnableAndroidXrOnStart();
 
             var generalSettings = XRGeneralSettingsPerBuildTarget.XRGeneralSettingsForBuildTarget(BuildTargetGroup.Android);
             if (generalSettings != null && generalSettings.Manager != null)
@@ -153,8 +117,9 @@ namespace Bai25.Editor
             AssetDatabase.SaveAssets();
         }
 
-        private static void ConfigureXrInitOnStart(BuildTargetGroup group, bool initOnStart)
+        private static void EnableAndroidXrOnStart()
         {
+            const BuildTargetGroup group = BuildTargetGroup.Android;
             var perTarget = EditorBuildSettings.TryGetConfigObject(XRGeneralSettings.settingsKey, out XRGeneralSettingsPerBuildTarget settings)
                 ? settings
                 : null;
@@ -175,7 +140,7 @@ namespace Bai25.Editor
             var gen = perTarget.SettingsForBuildTarget(group);
             if (gen != null)
             {
-                gen.InitManagerOnStart = initOnStart;
+                gen.InitManagerOnStart = true;
                 EditorUtility.SetDirty(gen);
             }
             EditorUtility.SetDirty(perTarget);

@@ -179,6 +179,13 @@ namespace Bai25.UI
         internal LessonReportSheet Report => _sheet;
         internal Transform ActiveDialog => _sheet.IsOpen ? _sheet.Root : _modals.IsOpen ? _modals.Root : null;
 
+        // The XR canvas moves with a dialog. Only show the bench controls at the bench.
+        internal void UpdateBenchControls(bool dialogOpen)
+        {
+            _faultPanel.SetActive(!dialogOpen && _sim.Stage == LessonStage.Stage3FaultFinding);
+            _reportButton.gameObject.SetActive(!dialogOpen && CanViewReport);
+        }
+
         internal void OpenReport()
         {
             if (!CanViewReport || _sheet.IsOpen || _modals.IsOpen ||
@@ -240,8 +247,6 @@ namespace Bai25.UI
             _hintText.text = string.Empty;
             _solutionCard.SetActive(false);
             bool isFault = _sim.Stage == LessonStage.Stage3FaultFinding;
-            _faultPanel.SetActive(isFault);
-            _reportButton.gameObject.SetActive(CanViewReport);
             if (isFault && _bench != null)
             {
                 FaultCircuitPreset preset = _sim.GetCurrentFaultPreset();
@@ -253,6 +258,7 @@ namespace Bai25.UI
             }
             UpdateStagePromptText();
             _modals.ShowCurrentStage();
+            UpdateBenchControls(QuestControls && _modals.IsOpen);
             _bench?.RefreshCircuit();
         }
 

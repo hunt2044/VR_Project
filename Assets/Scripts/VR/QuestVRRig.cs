@@ -3,14 +3,11 @@ using UnityEngine;
 using UnityEngine.XR;
 using XRInputDevice = UnityEngine.XR.InputDevice;
 using CommonUsages = UnityEngine.XR.CommonUsages;
-#if ENABLE_INPUT_SYSTEM
-using UnityEngine.InputSystem;
-#endif
 
 namespace Bai25.VR
 {
     [DefaultExecutionOrder(-100)]
-    public sealed class QuestVRRig : MonoBehaviour
+    public sealed partial class QuestVRRig : MonoBehaviour
     {
         [SerializeField] private float moveSpeed = 2.2f;
         [SerializeField] private float snapTurnAngle = 30f;
@@ -26,16 +23,10 @@ namespace Bai25.VR
 
         private bool _isXrActive;
         private bool _snapTurnReady = true;
-        private float _simYaw;
-        private float _simPitch = 10f;
-        private Vector2 _simHandOffset;
-        private Ray? _simulatorRay;
 
         internal Vector3 LaserOrigin => _rightHand.TransformPoint(new Vector3(0f, 0.004f, 0.095f));
-        internal Ray InteractionRay => _simulatorRay ?? new Ray(LaserOrigin, _rightHand.forward);
+        internal Ray InteractionRay => new Ray(LaserOrigin, _rightHand.forward);
 
-        private bool _prevTrigger;
-        private bool _prevGrip;
         private bool _prevPrimary;
         private bool _prevSecondary;
         private bool _prevMenu;
@@ -43,7 +34,6 @@ namespace Bai25.VR
         public Transform RightHandTransform => _rightHand;
         public Transform LeftHandTransform => _leftHand;
         public VRHandModel RightHandModel => _rightHandModel;
-        public VRHandModel LeftHandModel => _leftHandModel;
         public Camera RigCamera => _mainCamera;
         public bool IsRealHeadsetActive => _isXrActive;
         internal TrackingOriginModeFlags? TrackedOrigin { get; private set; }
@@ -52,7 +42,6 @@ namespace Bai25.VR
         public bool TriggerDown { get; private set; }
         public bool GripHeld { get; private set; }
         public bool GripDown { get; private set; }
-        public bool GripUp { get; private set; }
         public bool PrimaryADown { get; private set; }
         public bool SecondaryBDown { get; private set; }
         public bool MenuDown { get; private set; }
@@ -91,27 +80,27 @@ namespace Bai25.VR
 
             _leftHand = EnsureArticulatedHand("LeftHand", isRight: false, out _leftHandModel);
             _rightHand = EnsureArticulatedHand("RightHand", isRight: true, out _rightHandModel);
-            _simYaw = transform.eulerAngles.y;
         }
 
         private void Start()
         {
             RefreshXrActiveState();
+#if UNITY_EDITOR
+            if (!_isXrActive && Bai25.Player.LabPlatform.UseDeviceSimulator)
+                StartDeviceSimulator();
+#endif
             _cameraOffset.localPosition = Vector3.up * standingEyeHeight;
         }
 
         private void Update()
         {
             RefreshXrActiveState();
-            if (_isXrActive)
-            {
-                _simulatorRay = null;
-                UpdateRealQuestInput();
-            }
-            else UpdateDesktopSimulatorInput();
+            if (_isXrActive) UpdateRealQuestInput();
+#if UNITY_EDITOR
+            else if (_simulator != null) ReadDeviceSimulator();
+#endif
+            else ApplyButtonEdges(false, false, false, false, false);
         }
-
-        private void OnDisable() => _simulatorRay = null;
 
         private static readonly List<XRDisplaySubsystem> Displays = new List<XRDisplaySubsystem>();
 
@@ -184,98 +173,6 @@ namespace Bai25.VR
             }
         }
 
-        private void UpdateDesktopSimulatorInput()
-        {
-            TrackedOrigin = null;
-            _cameraOffset.localPosition = Vector3.up * standingEyeHeight;
-            Vector2 move = Vector2.zero;
-            float turnX = 0f;
-            bool trig = false, grip = false, btnA = false, btnB = false, menu = false;
-
-#if ENABLE_INPUT_SYSTEM
-            Keyboard kb = Keyboard.current;
-            Mouse ms = Mouse.current;
-            if (kb != null)
-            {
-                if (kb.wKey.isPressed) move.y += 1f;
-                if (kb.sKey.isPressed) move.y -= 1f;
-                if (kb.dKey.isPressed) move.x += 1f;
-                if (kb.aKey.isPressed) move.x -= 1f;
-                if (kb.qKey.isPressed || kb.leftArrowKey.isPressed) turnX -= 1f;
-                if (kb.zKey.isPressed || kb.rightArrowKey.isPressed) turnX += 1f;
-                grip = kb.gKey.isPressed;
-                btnA = kb.eKey.isPressed;
-                btnB = kb.rKey.isPressed;
-                menu = kb.hKey.isPressed;
-            }
-            if (ms != null)
-            {
-                trig = ms.leftButton.isPressed;
-                if (ms.rightButton.isPressed)
-                {
-                    Vector2 delta = ms.delta.ReadValue();
-                    _simYaw += delta.x * 0.22f;
-                    _simPitch = Mathf.Clamp(_simPitch - delta.y * 0.22f, -65f, 70f);
-                }
-                else
-                {
-                    UpdatePointer(ms.position.ReadValue());
-                }
-                if (ms.middleButton.isPressed) grip = true;
-            }
-#else
-            move.x = Input.GetAxisRaw("Horizontal");
-            move.y = Input.GetAxisRaw("Vertical");
-            if (Input.GetKey(KeyCode.Q)) turnX -= 1f;
-            if (Input.GetKey(KeyCode.Z)) turnX += 1f;
-            trig = Input.GetMouseButton(0);
-            grip = Input.GetKey(KeyCode.G) || Input.GetMouseButton(2);
-            btnA = Input.GetKey(KeyCode.E);
-            btnB = Input.GetKey(KeyCode.R);
-            menu = Input.GetKey(KeyCode.H);
-            if (Input.GetMouseButton(1))
-            {
-                _simYaw += Input.GetAxis("Mouse X") * 2.5f;
-                _simPitch = Mathf.Clamp(_simPitch - Input.GetAxis("Mouse Y") * 2.5f, -65f, 70f);
-            }
-            else UpdatePointer(Input.mousePosition);
-#endif
-
-            transform.rotation = Quaternion.Euler(0f, _simYaw, 0f);
-            if (_mainCamera != null)
-            {
-                _mainCamera.transform.localPosition = Vector3.zero;
-                _mainCamera.transform.localRotation = Quaternion.Euler(_simPitch, 0f, 0f);
-            }
-
-            MoveRig(move);
-            HandleSnapTurn(turnX);
-
-            if (_mainCamera != null)
-            {
-                Transform cam = _mainCamera.transform;
-                _leftHand.position = cam.TransformPoint(new Vector3(-0.27f, -0.25f, 0.44f));
-                _leftHand.rotation = cam.rotation * Quaternion.Euler(14f, 22f, -12f);
-
-                Vector3 rLocal = new Vector3(0.24f + _simHandOffset.x * 0.14f, -0.21f + _simHandOffset.y * 0.10f, 0.45f);
-                _rightHand.position = cam.TransformPoint(rLocal);
-                // Project the actual cursor so every button and device is reachable regardless of aspect ratio.
-                // The visible laser still starts on the hand, like a tracked controller.
-                Ray pointer = _mainCamera.ViewportPointToRay((_simHandOffset + Vector2.one) * .5f);
-                _simulatorRay = pointer;
-                _rightHand.rotation = Quaternion.LookRotation(pointer.GetPoint(1.45f) - _rightHand.position, cam.up);
-            }
-
-            ApplyButtonEdges(trig, grip, btnA, btnB, menu);
-        }
-
-        private void UpdatePointer(Vector2 position)
-        {
-            if (_mainCamera == null) return;
-            Vector3 view = _mainCamera.ScreenToViewportPoint(position);
-            _simHandOffset = new Vector2(Mathf.Clamp01(view.x), Mathf.Clamp01(view.y)) * 2f - Vector2.one;
-        }
-
         private void MoveRig(Vector2 axis)
         {
             if (DialogOpen || _cc == null || _mainCamera == null) return;
@@ -299,7 +196,6 @@ namespace Bai25.VR
                 if (_snapTurnReady)
                 {
                     float delta = Mathf.Sign(turnX) * snapTurnAngle;
-                    _simYaw += delta;
                     transform.Rotate(Vector3.up, delta, Space.World);
                     _snapTurnReady = false;
                 }
@@ -312,17 +208,14 @@ namespace Bai25.VR
 
         private void ApplyButtonEdges(bool trig, bool grip, bool btnA, bool btnB, bool menu)
         {
-            TriggerDown = trig && !_prevTrigger;
+            TriggerDown = trig && !TriggerHeld;
             TriggerHeld = trig;
-            GripDown = grip && !_prevGrip;
-            GripUp = !grip && _prevGrip;
+            GripDown = grip && !GripHeld;
             GripHeld = grip;
             PrimaryADown = btnA && !_prevPrimary;
             SecondaryBDown = btnB && !_prevSecondary;
             MenuDown = menu && !_prevMenu;
 
-            _prevTrigger = trig;
-            _prevGrip = grip;
             _prevPrimary = btnA;
             _prevSecondary = btnB;
             _prevMenu = menu;

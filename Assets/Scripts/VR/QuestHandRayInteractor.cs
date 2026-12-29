@@ -20,9 +20,8 @@ namespace Bai25.VR
         private Transform _hitDot;
         private Material _dotMat;
 
-        private InteractableObject _hoveredLab;
-        private VRPropInteractable _hoveredProp;
-        private VRPhysicsGrabbable _hoveredPhys;
+        private Component _hovered;
+        private string _hoverHint;
 
         private InteractableObject _heldLab;
         private Collider[] _heldLabColliders;
@@ -130,7 +129,7 @@ namespace Bai25.VR
                 return;
             }
 
-            if (TryRaycastAllWorldUi(ray, out Vector3 uiHit, out Button uiBtn))
+            if (TryRaycastUi(ray, out Vector3 uiHit, out Button uiBtn))
             {
                 ClearAll3DHover();
                 _classroomProps?.EndChalkStroke();
@@ -208,38 +207,31 @@ namespace Bai25.VR
             if (_hitDot != null) _hitDot.gameObject.SetActive(false);
         }
 
-        private bool TryRaycastAllWorldUi(Ray ray, out Vector3 bestHit, out Button bestBtn)
+        private bool TryRaycastUi(Ray ray, out Vector3 hitPt, out Button hitBtn)
         {
             Canvas canvas = _wristNotebook.IsMenuOpen ? _wristNotebook.MenuCanvas : _hudAdapter.HudCanvas;
-            return TryRaycastSingleCanvas(canvas, ray, rayLength, out _, out bestHit, out bestBtn);
-        }
-
-        private bool TryRaycastSingleCanvas(Canvas canvas, Ray ray, float maxDist, out float dist, out Vector3 hitPt, out Button hitBtn)
-        {
-            dist = maxDist;
             hitPt = Vector3.zero;
             hitBtn = null;
             if (canvas == null || !canvas.gameObject.activeInHierarchy || canvas.renderMode != RenderMode.WorldSpace)
                 return false;
 
             Plane p = new Plane(canvas.transform.forward, canvas.transform.position);
-            if (!p.Raycast(ray, out float d) || d < 0.04f || d > maxDist) return false;
+            if (!p.Raycast(ray, out float d) || d < 0.04f || d > rayLength) return false;
 
             Vector3 pt = ray.GetPoint(d);
-            Transform root = canvas.transform;
-            if (_hudAdapter != null && canvas == _hudAdapter.HudCanvas && _hudAdapter.ActiveDialog != null)
-                root = _hudAdapter.ActiveDialog;
+            var rect = (RectTransform)canvas.transform;
+            if (!rect.rect.Contains(rect.InverseTransformPoint(pt))) return false;
+            Transform root = _wristNotebook.IsMenuOpen ? rect : _hudAdapter.ActiveDialog ?? rect;
             root.GetComponentsInChildren(false, _buttons);
             for (int i = _buttons.Count - 1; i >= 0; i--)
             {
                 Button btn = _buttons[i];
-                if (btn == null || !btn.gameObject.activeInHierarchy) continue;
-                RectTransform rt = btn.GetComponent<RectTransform>();
-                if (rt == null) continue;
+                if (!btn.isActiveAndEnabled || btn.transform is not RectTransform rt) continue;
                 Vector3 local = rt.InverseTransformPoint(pt);
                 if (rt.rect.Contains(new Vector2(local.x, local.y)))
                 {
-                    dist = d; hitPt = pt; hitBtn = btn;
+                    hitPt = pt;
+                    hitBtn = btn;
                     return true;
                 }
             }
@@ -258,26 +250,14 @@ namespace Bai25.VR
                 return;
             }
 
-            string interactKey = _onboarding.GetDeviceHint("interact");
-            string grabKey = _onboarding.GetDeviceHint("grab");
-            string inspectKey = rig.IsRealHeadsetActive ? "A" : "E";
-
             // 1. Check interactive classroom props (switches, books, fan, blinds, blackboard...)
             VRPropInteractable prop = hit.collider.GetComponentInParent<VRPropInteractable>();
             VRPhysicsGrabbable phys = hit.collider.GetComponentInParent<VRPhysicsGrabbable>();
 
             if (prop != null)
             {
-                SetHoveredProp(prop);
-                rig.RightHandModel?.SetPose(VRHandPose.Point);
-                ShowLaser(hit.point, new Color(0.28f, 0.92f, 0.72f));
-
+                ShowTarget(prop, hit.point, new Color(0.28f, 0.92f, 0.72f), phys != null);
                 bool board = prop.PropKind == ClassroomPropKind.BlackboardDrawSurface;
-                string extraGrab = phys != null ? $"  ·  [{grabKey}] Nhấc" : string.Empty;
-                string action = board ? $"Giữ {interactKey} để viết  ·  [{inspectKey}] Hướng dẫn"
-                    : $"[{interactKey}] {StripBracket(prop.ActionHint)}{extraGrab}";
-                _wristNotebook?.ShowContextualTooltip(hit.point, $"{prop.DisplayName}\n{action}");
-
                 if (!board || !rig.TriggerHeld) _classroomProps.EndChalkStroke();
                 if (board && rig.PrimaryADown)
                 {
@@ -301,22 +281,7 @@ namespace Bai25.VR
             InteractableObject labObj = hit.collider.GetComponentInParent<InteractableObject>();
             if (labObj != null)
             {
-                SetHoveredLab(labObj);
-                rig.RightHandModel?.SetPose(VRHandPose.Point);
-                ShowLaser(hit.point, new Color(0.24f, 0.95f, 0.54f));
-
-                string hint = labObj.DeviceKind switch
-                {
-                    LabDeviceKind.Rheostat => $"Biến trở · Giữ {interactKey} và kéo ngang",
-                    LabDeviceKind.ReportSheet => $"Phiếu kết quả · {interactKey} để mở",
-                    LabDeviceKind.Battery => $"Pin · {interactKey} để chọn · {grabKey} để nhấc",
-                    LabDeviceKind.Switch => $"Công tắc K · {interactKey} để đóng hoặc mở",
-                    _ when labObj.CanHoldWithMouse => grabKey + " để nhấc dụng cụ",
-                    _ => DeviceInspector.DeviceName(labObj.DeviceKind)
-                };
-                if (labObj.DeviceKind != LabDeviceKind.ReportSheet)
-                    hint += $"  ·  [{inspectKey}] Xem và chỉnh";
-                _wristNotebook?.ShowContextualTooltip(hit.point, hint);
+                ShowTarget(labObj, hit.point, new Color(0.24f, 0.95f, 0.54f));
                 HandleLabActions(labObj, ray, hit.point);
                 return;
             }
@@ -324,13 +289,7 @@ namespace Bai25.VR
             // 3. Check physics-grabbable furniture & props (chairs, desks, books, flasks, trash bin...)
             if (phys != null)
             {
-                SetHoveredPhys(phys);
-                rig.RightHandModel?.SetPose(VRHandPose.Point);
-                ShowLaser(hit.point, new Color(0.42f, 0.80f, 1.0f));
-                string wLabel = phys.WeightClass == GrabWeightClass.Heavy ? "rất nặng" :
-                                (phys.WeightClass == GrabWeightClass.Medium ? "nặng vừa" : "nhẹ");
-                _wristNotebook?.ShowContextualTooltip(hit.point, $"{phys.DisplayName} ({wLabel})\n[{grabKey}] Nhấc / Kéo thả");
-
+                ShowTarget(phys, hit.point, new Color(0.42f, 0.80f, 1.0f));
                 if (rig.GripDown)
                 {
                     BeginGrabPhysics(phys, ray, hit.distance);
@@ -354,7 +313,7 @@ namespace Bai25.VR
 
         private void UpdateHeldPhysicsObject(Ray ray)
         {
-            bool release = rig.GripUp || !rig.GripHeld;
+            bool release = !rig.GripHeld;
             _heldPhys.FollowRay(ray, transform.rotation, release);
             ShowLaser(_heldPhys.transform.position, new Color(0.42f, 0.80f, 1.0f));
             if (release)
@@ -494,7 +453,7 @@ namespace Bai25.VR
                 _wristNotebook?.ShowToast(_heldLab.IsReversedPolarity ? "Cực NGƯỢC (− / +)" : "Cực ĐÚNG (+ / −)");
             }
 
-            if (rig.GripUp || !rig.GripHeld) ReleaseHeldLabObject(ray);
+            if (!rig.GripHeld) ReleaseHeldLabObject(ray);
         }
 
         private void ReleaseHeldLabObject(Ray ray)
@@ -540,44 +499,74 @@ namespace Bai25.VR
             return idx >= 0 && idx + 1 < hint.Length ? hint.Substring(idx + 1).Trim() : hint;
         }
 
-        private void SetHoveredProp(VRPropInteractable prop)
+        private void ShowTarget(Component target, Vector3 point, Color color, bool canGrab = false)
         {
-            if (_hoveredLab != null) { _hoveredLab.SetHighlighted(false); _hoveredLab = null; }
-            if (_hoveredPhys != null) { _hoveredPhys.SetHighlighted(false); _hoveredPhys = null; }
-            if (_hoveredProp == prop) return;
-            _hoveredProp?.SetHighlighted(false);
-            _hoveredProp = prop;
-            _hoveredProp?.SetHighlighted(true);
-        }
-
-        private void SetHoveredLab(InteractableObject labObj)
-        {
-            if (_hoveredProp != null) { _hoveredProp.SetHighlighted(false); _hoveredProp = null; }
-            if (_hoveredPhys != null) { _hoveredPhys.SetHighlighted(false); _hoveredPhys = null; }
-            if (_hoveredLab == labObj) return;
-            _hoveredLab?.SetHighlighted(false);
-            _hoveredLab = labObj;
-            if (_hoveredLab != null)
+            // Keep the laser moving, but only rebuild text and highlighting when the target changes.
+            if (_hovered != target)
             {
-                _hoveredLab.SetHighlighted(true);
+                ClearAll3DHover();
+                _hovered = target;
+                SetHighlight(target, true);
+                _hoverHint = BuildHoverHint(target, canGrab);
             }
+            rig.RightHandModel?.SetPose(VRHandPose.Point);
+            ShowLaser(point, color);
+            _wristNotebook.ShowContextualTooltip(point, _hoverHint);
         }
 
-        private void SetHoveredPhys(VRPhysicsGrabbable phys)
+        private string BuildHoverHint(Component target, bool canGrab)
         {
-            if (_hoveredProp != null) { _hoveredProp.SetHighlighted(false); _hoveredProp = null; }
-            if (_hoveredLab != null) { _hoveredLab.SetHighlighted(false); _hoveredLab = null; }
-            if (_hoveredPhys == phys) return;
-            _hoveredPhys?.SetHighlighted(false);
-            _hoveredPhys = phys;
-            _hoveredPhys?.SetHighlighted(true);
+            string interactKey = _onboarding.InteractHint;
+            string grabKey = _onboarding.GrabHint;
+            string inspectKey = rig.IsRealHeadsetActive ? "A" : "E";
+
+            if (target is VRPropInteractable prop)
+            {
+                string extra = canGrab ? $"  ·  [{grabKey}] Nhấc" : string.Empty;
+                string action = prop.PropKind == ClassroomPropKind.BlackboardDrawSurface
+                    ? $"Giữ {interactKey} để viết  ·  [{inspectKey}] Hướng dẫn"
+                    : $"[{interactKey}] {StripBracket(prop.ActionHint)}{extra}";
+                return $"{prop.DisplayName}\n{action}";
+            }
+            if (target is InteractableObject labObj)
+            {
+                string hint = labObj.DeviceKind switch
+                {
+                    LabDeviceKind.Rheostat => $"Biến trở · Giữ {interactKey} và kéo ngang",
+                    LabDeviceKind.ReportSheet => $"Phiếu kết quả · {interactKey} để mở",
+                    LabDeviceKind.Battery => $"Pin · {interactKey} để chọn · {grabKey} để nhấc",
+                    LabDeviceKind.Switch => $"Công tắc K · {interactKey} để đóng hoặc mở",
+                    _ when labObj.CanHoldWithMouse => grabKey + " để nhấc dụng cụ",
+                    _ => DeviceInspector.DeviceName(labObj.DeviceKind)
+                };
+                if (labObj.DeviceKind != LabDeviceKind.ReportSheet)
+                    hint += $"  ·  [{inspectKey}] Xem và chỉnh";
+                return hint;
+            }
+            var phys = (VRPhysicsGrabbable)target;
+            string weight = phys.WeightClass switch
+            {
+                GrabWeightClass.Heavy => "rất nặng",
+                GrabWeightClass.Medium => "nặng vừa",
+                _ => "nhẹ"
+            };
+            return $"{phys.DisplayName} ({weight})\n[{grabKey}] Nhấc / Kéo thả";
+        }
+
+        private static void SetHighlight(Component target, bool active)
+        {
+            switch (target)
+            {
+                case VRPropInteractable prop: prop.SetHighlighted(active); break;
+                case InteractableObject lab: lab.SetHighlighted(active); break;
+                case VRPhysicsGrabbable phys: phys.SetHighlighted(active); break;
+            }
         }
 
         private void ClearAll3DHover()
         {
-            if (_hoveredLab != null) { _hoveredLab.SetHighlighted(false); _hoveredLab = null; }
-            if (_hoveredProp != null) { _hoveredProp.SetHighlighted(false); _hoveredProp = null; }
-            if (_hoveredPhys != null) { _hoveredPhys.SetHighlighted(false); _hoveredPhys = null; }
+            if (_hovered != null) SetHighlight(_hovered, false);
+            _hovered = null;
         }
     }
 }

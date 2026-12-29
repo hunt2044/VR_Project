@@ -73,7 +73,6 @@ namespace Bai25.VR
         public int DiscoveredCount => _discovered.Count;
         public const int TotalDiscoverableProps = 10;
         public event Action ResultSheetRequested;
-        public event Action DiscoveryUpdated;
         public event Action<string> PropFeedback;
 
         private void Start()
@@ -142,7 +141,7 @@ namespace Bai25.VR
             ClassroomPropKind key = prop.PropKind == ClassroomPropKind.BlackboardEraser
                 ? ClassroomPropKind.BlackboardDrawSurface
                 : prop.PropKind;
-            if (_discovered.Add(key)) DiscoveryUpdated?.Invoke();
+            _discovered.Add(key);
 
             switch (prop.PropKind)
             {

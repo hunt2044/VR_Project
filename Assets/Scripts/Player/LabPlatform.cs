@@ -18,20 +18,20 @@ namespace Bai25.Player
         public void Configure(QuestWorldHudAdapter adapter) => worldHud = adapter;
 
 #if UNITY_EDITOR
-        public static bool SimulateQuest
+        public static bool UseDeviceSimulator
         {
-            get => UnityEditor.SessionState.GetBool("Bai25.SimulateQuest", false);
-            set => UnityEditor.SessionState.SetBool("Bai25.SimulateQuest", value);
+            get => UnityEditor.SessionState.GetBool("Bai25.XRDeviceSimulator", false);
+            set => UnityEditor.SessionState.SetBool("Bai25.XRDeviceSimulator", value);
         }
 #endif
 
         private static bool UseQuestControls()
         {
 #if UNITY_EDITOR
-            return SimulateQuest || QuestVRRig.HasRunningDisplay();
+            return UseDeviceSimulator || QuestVRRig.HasRunningDisplay();
 #elif UNITY_WEBGL
             return false;
-#elif UNITY_ANDROID || BAI25_QUEST_SIMULATOR
+#elif UNITY_ANDROID
             return true;
 #else
             return QuestVRRig.HasRunningDisplay();

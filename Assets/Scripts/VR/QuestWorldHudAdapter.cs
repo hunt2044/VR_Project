@@ -63,6 +63,7 @@ namespace Bai25.VR
             if (dialog == _lastDialog && origin == _lastOrigin) return;
             _lastOrigin = origin;
             _lastDialog = dialog;
+            _lesson.UpdateBenchControls(dialog != null);
             if (dialog == null) PlaceAboveLabBench();
             else ToggleOrRecenter(_head);
         }
@@ -135,10 +136,10 @@ namespace Bai25.VR
         {
             var sheet = _lesson.Report;
             _readingInput = sheet.Reading;
-            ChalkboardStyle.SetRect(sheet.PaperRect, new Vector2(.02f, .065f), new Vector2(.82f, .935f));
 
             TMP_FontAsset font = TMP_Settings.instance != null ? TMP_Settings.defaultFontAsset : null;
             _keypadRoot = new GameObject("VR_Numpad");
+            _keypadRoot.SetActive(false);
             _keypadRoot.transform.SetParent(sheet.Root, false);
             RectTransform rootRt = _keypadRoot.AddComponent<RectTransform>();
             rootRt.anchorMin = new Vector2(0.83f, 0.30f);
@@ -194,7 +195,10 @@ namespace Bai25.VR
             PositionDialog();
             if (_keypadRoot == null) return;
             bool visible = _readingInput != null && _readingInput.isActiveAndEnabled && _readingInput.interactable;
-            if (_keypadRoot.activeSelf != visible) _keypadRoot.SetActive(visible);
+            if (_keypadRoot.activeSelf == visible) return;
+            _keypadRoot.SetActive(visible);
+            float left = visible ? .02f : .10f;
+            ChalkboardStyle.SetRect(_lesson.Report.PaperRect, new Vector2(left, .065f), new Vector2(left + .80f, .935f));
         }
 
         private void OnNumpadKey(string key)

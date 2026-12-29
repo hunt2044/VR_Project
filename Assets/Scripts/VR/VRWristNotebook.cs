@@ -40,30 +40,12 @@ namespace Bai25.VR
             BuildOptionalQuickMenu();
             BuildFloatingTooltip();
 
-            if (_props != null)
-            {
-                _props.DiscoveryUpdated += RefreshMenuContent;
-                _props.PropFeedback += ShowToast;
-            }
-            if (_bench != null && _bench.Lesson != null)
-            {
-                _bench.Lesson.StageChanged += RefreshMenuContent;
-            }
-
-            RefreshMenuContent();
+            if (_props != null) _props.PropFeedback += ShowToast;
         }
 
         private void OnDestroy()
         {
-            if (_props != null)
-            {
-                _props.DiscoveryUpdated -= RefreshMenuContent;
-                _props.PropFeedback -= ShowToast;
-            }
-            if (_bench != null && _bench.Lesson != null)
-            {
-                _bench.Lesson.StageChanged -= RefreshMenuContent;
-            }
+            if (_props != null) _props.PropFeedback -= ShowToast;
         }
 
         public void ShowContextualTooltip(Vector3 worldPos, string text)
@@ -72,7 +54,7 @@ namespace Bai25.VR
             if (Time.unscaledTime < _statusToastUntil) return;
 
             bool show = !string.IsNullOrEmpty(text);
-            _tooltipCanvas.gameObject.SetActive(show);
+            if (_tooltipCanvas.gameObject.activeSelf != show) _tooltipCanvas.gameObject.SetActive(show);
             if (!show) return;
 
             _tooltipText.text = text;
@@ -146,9 +128,14 @@ namespace Bai25.VR
         {
             if (_menuPhaseText == null || _menuBodyText == null || _props == null) return;
             _menuPhaseText.text = $"BÀI 25   ·   {_bench.Lesson.RecordedValues.Count}/10 số đo   ·   {_props.DiscoveredCount}/{VRClassroomProps.TotalDiscoverableProps} đồ vật";
-            _menuBodyText.text = _rig.IsRealHeadsetActive
-                ? "Trigger để dùng hoặc viết phấn. Grip để cầm và thả.\nA để xem dụng cụ hoặc hướng dẫn trên bảng đen.\nB để đảo cực đồng hồ. Cần trái để đi, cần phải để xoay."
-                : "WASD để đi, giữ chuột phải để nhìn. Chuột trái để dùng hoặc viết phấn.\nGiữ G để cầm. E để xem dụng cụ hoặc hướng dẫn. R để đảo cực.\nTab mở trình đơn. H đưa bảng lại gần. M bật hoặc tắt tiếng.";
+#if UNITY_EDITOR
+            if (Bai25.Player.LabPlatform.UseDeviceSimulator && !_rig.IsRealHeadsetActive)
+            {
+                _menuBodyText.text = "1 tay trái · 2 tay phải · 3 cả người · WASD để đi.\nRê chuột để xoay, giữ chuột phải để dịch chuyển tay.\nTay phải: nhấp để dùng, G để cầm, E để xem, R để đảo cực.";
+                return;
+            }
+#endif
+            _menuBodyText.text = "Trigger để dùng hoặc viết phấn. Grip để cầm và thả.\nA để xem dụng cụ hoặc hướng dẫn trên bảng đen.\nB để đảo cực đồng hồ. Cần trái để đi, cần phải để xoay.";
         }
 
         private void BuildOptionalQuickMenu()

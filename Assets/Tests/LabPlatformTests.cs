@@ -30,10 +30,10 @@ namespace Bai25.Tests
 
         private static IEnumerator CheckStartup(bool simulate)
         {
-            bool previous = LabPlatform.SimulateQuest;
+            bool devices = LabPlatform.UseDeviceSimulator;
             try
             {
-                LabPlatform.SimulateQuest = simulate;
+                LabPlatform.UseDeviceSimulator = simulate;
                 var loading = EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/Scenes/LabLesson25.unity",
                     new LoadSceneParameters(LoadSceneMode.Single));
                 float deadline = Time.realtimeSinceStartup + 30f;
@@ -74,7 +74,7 @@ namespace Bai25.Tests
             }
             finally
             {
-                LabPlatform.SimulateQuest = previous;
+                LabPlatform.UseDeviceSimulator = devices;
             }
         }
 

@@ -9,17 +9,17 @@ Trong phòng học 3D, em lắp mạch điện, đọc đồng hồ, ghi 10 số
 | Muốn thử | Cách mở |
 | --- | --- |
 | Bàn phím và chuột | Mở scene trong Unity khi không kết nối kính rồi nhấn **Play**, hoặc chạy bản WebGL. |
-| Giả lập Quest trên máy tính | Dừng Play, bật **Tools → VR → Simulate Quest in Play Mode** rồi nhấn **Play**. |
+| Giả lập trong Unity | Dừng Play, chọn **Tools → VR → XR Device Simulator** rồi nhấn **Play**. Nhấp vào cửa sổ **Game**, nhấn **2** chọn tay phải, rê tia vào **Bắt đầu thí nghiệm** và nhấp chuột trái. |
 | Kính Meta Quest | Cài APK theo [hướng dẫn bên dưới](#meta-quest). Khi mở trên kính, ứng dụng tự dùng điều khiển VR. |
 
-Để trở lại chế độ chuột và bàn phím, dừng Play rồi bỏ dấu chọn **Simulate Quest in Play Mode**. Unity chỉ nhớ tùy chọn này trong phiên Editor hiện tại. Có thể đổi chế độ ngay trong cùng scene.
+Để trở lại chế độ chuột và bàn phím, dừng Play rồi bỏ dấu chọn **XR Device Simulator**. Unity chỉ nhớ tùy chọn này trong phiên Editor hiện tại. Có thể đổi chế độ ngay trong cùng scene.
 
 ## Điều khiển
 
 | Thao tác | WebGL / Unity mặc định | Giả lập Quest | Kính Quest |
 | --- | --- | --- | --- |
 | Di chuyển | WASD, giữ Shift để đi nhanh | WASD | Cần trái |
-| Nhìn và ngắm | Di chuột | Giữ chuột phải để nhìn, rê chuột để ngắm | Quay đầu, xoay bằng cần phải, trỏ tay cầm |
+| Nhìn và ngắm | Di chuột | Nhấn 3 để xoay người, giữ Space để nhìn riêng bằng đầu, nhấn 2 để ngắm bằng tay phải | Quay đầu, xoay bằng cần phải, trỏ tay cầm |
 | Dùng đồ vật, lắp pin, đóng hoặc mở K | E | Chuột trái | Trigger |
 | Cầm và đặt vật | Giữ chuột trái rồi thả | Giữ G hoặc chuột giữa rồi thả | Giữ Grip rồi thả |
 | Xem dụng cụ, chỉnh điện áp pin | Nhấp nhanh chuột trái | E | A |
@@ -29,7 +29,7 @@ Trong phòng học 3D, em lắp mạch điện, đọc đồng hồ, ghi 10 số
 | Mở phiếu kết quả | P hoặc nhấp tờ phiếu | Tab rồi chọn phiếu | Menu bên trái rồi chọn phiếu |
 
 - **Trên Web**, nhấp vào vùng 3D để khóa chuột. Nhấn Esc để thả chuột. H ẩn hoặc hiện bảng tìm lỗi. F3 bật thống kê, F4 đổi giữa Web Low và Web High.
-- **Trong giả lập**, nhấn H để đưa bảng giao diện lại gần. Phím M bật hoặc tắt âm thanh trên cả Web và giả lập.
+- **Trong giả lập**, nhấn 1 hoặc 2 để chọn tay trái hoặc phải. Rê chuột để xoay tay, giữ chuột phải để di chuyển tay và lăn bánh xe để chỉnh khoảng cách. Dùng H để đưa bảng lại gần và L để khóa hoặc thả chuột. Phím M bật hoặc tắt âm thanh trên cả Web và giả lập.
 - **Trong lớp học**, em có thể đọc và cầm sách, bật đèn, chỉnh quạt, kéo rèm, viết và lau bảng trong lúc làm bài. Đóng hộp thoại trước khi tương tác với đồ vật. Tờ phiếu cạnh mạch và tờ phiếu trên bàn giáo viên đều mở cùng một bảng kết quả.
 
 ## Làm bài thực hành
@@ -83,7 +83,7 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory Builds/WebGL
 
 ### Meta Quest
 
-Install **Android Build Support** with the Android SDK, NDK and OpenJDK. Select **Tools → VR → 2. Build Meta Quest APK (Builds/Quest/Bai25_MetaQuest.apk)**. The build uses OpenXR and ARM64.
+Install **Android Build Support** with the Android SDK, NDK and OpenJDK. Select **Tools → VR → Build Meta Quest APK (Builds/Quest/Bai25_MetaQuest.apk)**. The build uses OpenXR and ARM64.
 
 To test on a headset, enable Developer Mode, connect over USB and approve USB debugging in the headset. With Android platform tools on your PATH, check that the intended headset is listed as `device` and install the APK from the project root.
 
@@ -96,15 +96,15 @@ Launch the installed app from the headset's app library. The Editor preview work
 
 ## Verification
 
-Run **Window → General → Test Runner → EditMode → Bai25.Tests**. The [37 project tests](Assets/Tests/) cover circuit calculations, lesson flow, board geometry and VR panel placement.
+Run **Window → General → Test Runner → EditMode → Bai25.Tests**. The [project tests](Assets/Tests/) cover the circuit, board geometry, panel placement and a complete XR Device Simulator run. [DeviceSimulatorTests](Assets/Tests/DeviceSimulatorTests.cs) uses Input System events to operate the simulated controllers. Disconnect any active headset before running this fixture. A real headset takes priority.
 
-The following checks used isolated copies with Unity **6000.6.4f1** on 29 December 2026. The repository retains the Editor pin listed above.
+These checks used isolated copies with Unity **6000.6.4f1** on 29 December 2026.
 
 | Target | Observed result |
 | --- | --- |
-| Unity Editor | 37 project tests and four additional local Play Mode checks passed. |
-| Chromium WebGL 2 | Completed 10 readings, four repairs and three quiz questions. Scored 100/100 and verified replay resets the sheet. Rendering used SwiftShader. |
-| Quest simulation | Simulated controller inputs completed the lesson with 100/100. Mouse and keyboard checks covered the first reading and panel interactions. |
+| Unity Editor | 39/39 tests passed, including the return to desktop controls after simulation. |
+| Chromium WebGL 2 | All 10 readings, four repairs and three answers were correct. The recorded run took 10 min 25 s and scored 92/100, outside the eight-minute speed bonus. Confirmed the lamp reading was blocked with K open and replay reset the sheet. Rendering used SwiftShader. |
+| XR Device Simulator | Entered all ten readings on the VR keypad, repaired four faults, answered three questions, scored 100/100 and verified replay. |
 | Android APK | Build, signature and package checks passed. Physical Quest tracking, controls and performance remain unverified. |
 
 ## Source and references

@@ -45,19 +45,8 @@ namespace Bai25.VR
             _nextEventTime = Time.unscaledTime + 5.0f;
         }
 
-        public string GetDeviceHint(string action)
-        {
-            bool quest = _rig != null && _rig.IsRealHeadsetActive;
-            return action switch
-            {
-                "interact" => quest ? "Trigger" : "chuột trái",
-                "grab" => quest ? "Giữ Grip" : "Giữ G hoặc chuột giữa",
-                "move" => quest ? "Cần gạt trái" : "W A S D",
-                "turn" => quest ? "Xoay đầu / Cần gạt phải" : "Giữ chuột phải + kéo",
-                "menu" => quest ? "Nút Menu tay trái" : "Phím Tab",
-                _ => quest ? "Trigger" : "chuột trái"
-            };
-        }
+        internal string InteractHint => _rig.IsRealHeadsetActive ? "Trigger" : "chuột trái";
+        internal string GrabHint => _rig.IsRealHeadsetActive ? "Giữ Grip" : "Giữ G hoặc chuột giữa";
 
         public void NotifyPropUsed(ClassroomPropKind kind)
         {
@@ -96,9 +85,9 @@ namespace Bai25.VR
 
         private void TriggerSituationPrompt(MiniEventKind kind)
         {
-            string interact = GetDeviceHint("interact");
-            string grab = GetDeviceHint("grab");
-            string move = GetDeviceHint("move");
+            string interact = InteractHint;
+            string grab = GrabHint;
+            string move = _rig.IsRealHeadsetActive ? "Cần gạt trái" : "W A S D";
 
             string prompt = kind switch
             {
