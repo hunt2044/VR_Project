@@ -56,10 +56,8 @@ namespace Bai25.Editor
             // Sinh texture procedural bằng code
             Texture2D texFloor = ProceduralTextureFactory.CreateFloorTileTexture();
             Texture2D texWood = ProceduralTextureFactory.CreateTableWoodTexture();
-            Texture2D texAmmeterDial = ProceduralTextureFactory.CreateMeterDialTexture(
-                "Tex_AmmeterDial", new[] { "0", "0,1", "0,2", "0,3", "0,4", "0,5" }, "A", new Color(0.10f, 0.30f, 0.65f));
-            Texture2D texVoltmeterDial = ProceduralTextureFactory.CreateMeterDialTexture(
-                "Tex_VoltmeterDial", new[] { "0", "1", "2", "3", "4", "5", "6" }, "V", new Color(0.10f, 0.45f, 0.38f));
+            Texture2D texAmmeterDial = ProceduralTextureFactory.CreateMeterDialTexture("Tex_AmmeterDial", 0.5m, "A");
+            Texture2D texVoltmeterDial = ProceduralTextureFactory.CreateMeterDialTexture("Tex_VoltmeterDial", 6m, "V");
             Texture2D texBat1V5 = ProceduralTextureFactory.CreateBatteryLabelTexture("Tex_Battery1V5", "1,5V", new Color(0.18f, 0.62f, 0.32f));
             Texture2D texBat3V = ProceduralTextureFactory.CreateBatteryLabelTexture("Tex_Battery3V", "3V", new Color(0.18f, 0.46f, 0.82f));
             Texture2D texBat6V = ProceduralTextureFactory.CreateBatteryLabelTexture("Tex_Battery6V", "6V", new Color(0.84f, 0.30f, 0.18f));
@@ -126,10 +124,15 @@ namespace Bai25.Editor
         [MenuItem("Tools/Bake Lab Lighting")]
         public static void ConfigureAndBakeLightmap()
         {
-            LightmapEditorSettings.maxAtlasSize = 1024;
-            LightmapEditorSettings.bakeResolution = 10f;
-            LightmapEditorSettings.bounces = 2;
-            LightmapEditorSettings.lightmapper = LightmapEditorSettings.Lightmapper.ProgressiveCPU;
+            if (!Lightmapping.TryGetLightingSettings(out var settings))
+            {
+                settings = new LightingSettings();
+                Lightmapping.lightingSettings = settings;
+            }
+            settings.lightmapMaxSize = 1024;
+            settings.lightmapResolution = 10f;
+            settings.maxBounces = 2;
+            // Preserve the scene bake backend or the Editor default for a new scene.
             Lightmapping.Bake();
         }
 
@@ -369,6 +372,8 @@ namespace Bai25.Editor
             CreateStaticPrimitive("Chalk2", PrimitiveType.Cylinder, roomRoot.transform,
                 new Vector3(-0.22f, 1.08f, 3.88f), new Vector3(0.014f, 0.035f, 0.014f), matCeiling, castShadows: false)
                 .transform.localRotation = Quaternion.Euler(0f, -10f, 90f);
+            boardGo.AddComponent<InteractableObject>().Configure(
+                LabDeviceKind.Blackboard, "[E] Mở bảng bài học", false, boardGo.GetComponent<Renderer>());
             BuildBlackboardGuide(boardGo.transform);
 
             // 2 tủ kệ + đồ vật trang trí nhỏ trên kệ
@@ -1127,6 +1132,7 @@ namespace Bai25.Editor
             camGo.transform.SetParent(playerGo.transform, false);
             camGo.transform.localPosition = new Vector3(0f, 1.6f, 0f);
             Camera cam = camGo.AddComponent<Camera>();
+            camGo.AddComponent<AudioListener>();
             cam.nearClipPlane = 0.1f;
             cam.farClipPlane = 50f;
             UniversalAdditionalCameraData uac = camGo.AddComponent<UniversalAdditionalCameraData>();

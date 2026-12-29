@@ -137,19 +137,28 @@ namespace Bai25.Tests
         }
 
         [Test]
-        public void FullFlow_Stages0To7_Records10Cells_Fixes4Faults_Answers3Quiz_Scores100()
+        public void StartAndSkip_GoDirectlyToParameters()
+        {
+            var sim = new Lesson25Simulation();
+            int changes = 0;
+            sim.StageChanged += () => changes++;
+            sim.StartClass();
+            sim.StartClass();
+            Assert.AreEqual(LessonStage.ConfigureParams, sim.Stage);
+            Assert.AreEqual(1, changes);
+            sim.ResetAll();
+            sim.SkipToNextStage();
+            Assert.AreEqual(LessonStage.ConfigureParams, sim.Stage);
+            Assert.IsFalse(sim.AreParamsLocked);
+        }
+
+        [Test]
+        public void FullFlow_Records10Cells_Fixes4Faults_Answers3Quiz_Scores100()
         {
             var sim = new Lesson25Simulation();
             Assert.AreEqual(LessonStage.EnterClass, sim.Stage);
 
             sim.StartClass();
-            Assert.AreEqual(LessonStage.InspectEquipment, sim.Stage);
-
-            sim.MarkEquipmentInspected(LabDeviceKind.Battery);
-            sim.MarkEquipmentInspected(LabDeviceKind.Switch);
-            sim.MarkEquipmentInspected(LabDeviceKind.Ammeter);
-            sim.MarkEquipmentInspected(LabDeviceKind.Voltmeter);
-            sim.MarkEquipmentInspected(LabDeviceKind.Lamp);
             Assert.AreEqual(LessonStage.ConfigureParams, sim.Stage);
 
             Assert.IsTrue(sim.StartExperiment(10f, out _));
@@ -209,6 +218,67 @@ namespace Bai25.Tests
         }
 
         [Test]
+        public void Measurement_UsesLiveSourceAndSeriesResistanceWithoutChangingPresets()
+        {
+            var sim = new Lesson25Simulation();
+            sim.StartExperiment(0, out _);
+            sim.SkipToNextStage();
+            var board = MakeBoard(batteryVolts: 3m, voltmeterLamp: true);
+            board.RheostatOhms = 12m;
+            sim.EvaluateBoard(board);
+            Assert.IsFalse(sim.CommitWithStudentReading(1.7m, out _, out string feedback, out _));
+            StringAssert.Contains("±0,1 V", feedback);
+            Assert.IsTrue(sim.CommitCurrentMeasurement(out var voltage));
+            StringAssert.Contains("3,0 × 12 / (12 + 12) ≈ 1,5 V", voltage.Value.Calculation);
+            board.VoltmeterAtLamp = false;
+            board.RheostatOhms = 12.5m;
+            sim.EvaluateBoard(board);
+            Assert.IsTrue(sim.CommitCurrentMeasurement(out var current));
+            StringAssert.Contains("3,0 / (12 + 12,5)", current.Value.Calculation);
+            Assert.AreEqual(1.5m, sim.Params.BatteryVolts[0]);
+            Assert.AreEqual(1.5m, sim.RecordedValues[ReportCellId.U_A_Lamp]);
+            board.BatteryVolts = 1.5m;
+            sim.EvaluateBoard(board);
+            Assert.IsTrue(sim.CommitCurrentMeasurement(out _));
+            Assert.AreEqual(2, sim.RecordedValues.Count);
+            Assert.AreEqual(0.06m, sim.RecordedValues[ReportCellId.I_B0_Pos1]);
+            Assert.AreEqual(1.5m, sim.RecordedValues[ReportCellId.U_A_Lamp]);
+        }
+
+        [Test]
+        public void NegativeReadingRejected_AndReplayInvalidatesLastMeasurement()
+        {
+            var sim = new Lesson25Simulation();
+            sim.StartExperiment(0, out _);
+            sim.EvaluateBoard(MakeBoard(batteryVolts: 0m));
+            Assert.IsFalse(sim.CommitWithStudentReading(-0.01m, out _, out _, out _));
+            Assert.IsTrue(sim.CommitWithStudentReading(0m, out _, out _, out _));
+            sim.Replay(true);
+            Assert.IsFalse(sim.CommitCurrentMeasurement(out _));
+            Assert.IsEmpty(sim.RecordedValues);
+            Assert.IsFalse(sim.TryGetSolutionForCell(ReportCellId.I_B0_Pos1, out _));
+        }
+
+        [Test]
+        public void FaultRepair_RejectsAnotherReversedOrOverloadedMeter()
+        {
+            var sim = new Lesson25Simulation();
+            sim.StartExperiment(0, out _);
+            sim.SkipToNextStage();
+            sim.SkipToNextStage();
+            sim.SkipCurrentFault();
+            sim.SkipCurrentFault();
+            var board = MakeBoard(1, 3m, ammeterReversed: true, voltmeterLamp: true);
+            Assert.IsFalse(sim.ConfirmFaultFixed(board, sim.EvaluateBoard(board), out _));
+            board.AmmeterReversed = false;
+            board.BatteryVolts = 9m;
+            Assert.IsFalse(sim.ConfirmFaultFixed(board, sim.EvaluateBoard(board), out _));
+            board.RheostatOhms = 12m;
+            Assert.IsFalse(sim.EvaluateBoard(board).IsOverLampRating);
+            Assert.AreEqual(0, sim.FaultFixedCount);
+        }
+
+        [Test]
         public void CommitWithStudentReading_ValidatesToleranceAndRecords()
         {
             var sim = new Lesson25Simulation();
@@ -217,7 +287,7 @@ namespace Bai25.Tests
 
             Assert.IsFalse(sim.CommitWithStudentReading(0.20m, out bool wrongOk, out string wrongMsg, out _));
             Assert.IsFalse(wrongOk);
-            StringAssert.Contains("lệch", wrongMsg);
+            StringAssert.Contains("±0,02 A", wrongMsg);
             Assert.AreEqual(0, sim.RecordedValues.Count);
 
             Assert.IsTrue(sim.CommitWithStudentReading(0.14m, out bool nearOk, out string okMsg, out _));

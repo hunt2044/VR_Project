@@ -126,7 +126,7 @@ namespace Bai25.Editor
 
         private static void UpgradeSceneLightsAndProbes(VolumeProfile profile)
         {
-            foreach (Light light in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
+            foreach (Light light in Object.FindObjectsByType<Light>())
             {
                 if (light.type == LightType.Directional)
                 {
@@ -183,7 +183,7 @@ namespace Bai25.Editor
             probe.size = new Vector3(10f, 3.6f, 8f);
             probe.intensity = 0.9f;
 
-            Volume vol = Object.FindFirstObjectByType<Volume>();
+            Volume vol = Object.FindAnyObjectByType<Volume>();
             if (vol == null)
             {
                 var volGo = new GameObject("GlobalPostProcessVolume");
@@ -195,7 +195,7 @@ namespace Bai25.Editor
             vol.sharedProfile = profile;
             EditorUtility.SetDirty(vol);
 
-            Camera cam = Camera.main ?? Object.FindFirstObjectByType<Camera>();
+            Camera cam = Camera.main ?? Object.FindAnyObjectByType<Camera>();
             if (cam != null)
             {
                 UniversalAdditionalCameraData camData = cam.GetComponent<UniversalAdditionalCameraData>();

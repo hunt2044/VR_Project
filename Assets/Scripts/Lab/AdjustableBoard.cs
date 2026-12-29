@@ -55,22 +55,13 @@ namespace Bai25.Lab
                 UpdateSource(source);
             }
 
-            // Split the positive lead at the two binding posts. No bypass under the resistor.
-            Vector3 right = wire.GetPosition(0), left = wire.GetPosition(1);
-            Vector3 mid = (right + left) * 0.5f;
-            wire.SetPosition(1, mid + Vector3.right * 0.129f);
-            var returnLead = Object.Instantiate(wire, board);
-            returnLead.name = "RheostatToSwitch";
-            returnLead.SetPosition(0, mid - Vector3.right * 0.129f);
-            returnLead.SetPosition(1, left);
-
             Transform root = new GameObject("Rheostat").transform;
             root.SetParent(board, false);
-            root.localPosition = mid;
-            var body = Part("Base", root, ink, new Vector3(0, -0.018f, 0), new Vector3(0.29f, 0.026f, 0.107f));
+            root.localPosition = CircuitWire.SplitAroundRheostat(wire);
+            var body = Part("Base", root, ink, new Vector3(0, -0.018f, 0), new Vector3(CircuitWire.RheostatWidth, 0.026f, 0.107f));
             foreach (int side in new[] {-1, 1})
             {
-                Part("Post", root, copper, new Vector3(side * 0.129f, 0.007f, 0), new Vector3(0.018f, 0.024f, 0.018f));
+                Part("Post", root, copper, new Vector3(side * CircuitWire.PostOffset, 0.007f, 0), new Vector3(0.018f, 0.024f, 0.018f));
                 Part("Support", root, ink, new Vector3(side * 0.108f, 0.019f, 0), new Vector3(0.016f, 0.056f, 0.059f));
             }
             Cylinder("Core", ink, 0, 0.21f, 0.029f);
@@ -85,7 +76,7 @@ namespace Bai25.Lab
 
             var hit = root.gameObject.AddComponent<BoxCollider>();
             hit.center = Vector3.up * 0.013f;
-            hit.size = new Vector3(0.29f, 0.094f, 0.11f);
+            hit.size = new Vector3(CircuitWire.RheostatWidth, 0.094f, 0.11f);
             root.gameObject.AddComponent<InteractableObject>().Configure(LabDeviceKind.Rheostat, "Biến trở", false, body);
 
             void Cylinder(string name, Material material, float x, float width, float diameter)

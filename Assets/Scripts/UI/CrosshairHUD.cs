@@ -42,9 +42,9 @@ namespace Bai25.UI
             _plate.enabled = false;
             ApplyWorldContrast();
 
-            var bench = FindFirstObjectByType<Bai25.Lab.LabBenchController>();
-            var interactor = FindFirstObjectByType<Bai25.Interaction.PlayerInteractor>();
-            var player = FindFirstObjectByType<Bai25.Player.FirstPersonController>();
+            var bench = FindAnyObjectByType<Bai25.Lab.LabBenchController>();
+            var interactor = FindAnyObjectByType<Bai25.Interaction.PlayerInteractor>();
+            var player = FindAnyObjectByType<Bai25.Player.FirstPersonController>();
             if (GetComponent<LessonHUDController>() == null && bench != null)
             {
                 var lessonHud = gameObject.AddComponent<LessonHUDController>();
@@ -78,7 +78,13 @@ namespace Bai25.UI
                 label.color = label.name == "DigitalReadout" ? InspectorLayout.Mint :
                     label.name.EndsWith("Heading") ? InspectorLayout.Gold : Color.white;
                 label.textWrappingMode = TextWrappingModes.NoWrap;
-                if (label.name == "DigitalReadout") label.fontSize = 0.33f;
+                if (label.name == "DigitalReadout")
+                {
+                    // Keep longer warnings inside the LCD, clear of the adjacent meter name.
+                    label.fontSizeMin = 0.14f;
+                    label.fontSizeMax = 0.33f;
+                    label.enableAutoSizing = true;
+                }
                 if (label.name == "MeterName") label.fontSize = 0.127f;
                 if (label.name == "Setup") label.text = "Nhấp để xem và chỉnh. Nhấn E để lắp nguồn hoặc bật, tắt K.";
                 if (label.name == "Controls") label.text = "Giữ chuột trái để kéo · Mở K trước khi lắp, tháo dụng cụ.";

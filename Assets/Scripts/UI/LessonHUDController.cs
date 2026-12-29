@@ -12,65 +12,65 @@ namespace Bai25.UI
 {
     public sealed class LessonHUDController : MonoBehaviour
     {
-        private const string PrefKeyHudCollapsed = "Bai25_HudCollapsed";
-
         private LabBenchController _bench;
         private PlayerInteractor _interactor;
+        private FirstPersonController _player;
+        private CrosshairHUD _crosshair;
         private Lesson25Simulation _sim;
         private ChalkboardStyle _style;
-        private LessonReportTables _tables;
+        private LessonReportSheet _sheet;
         private LessonModals _modals;
-
-        private GameObject _sidePanel;
-        private Button _collapseToggleBtn;
-        private TMP_Text _collapseToggleLabel;
-        private bool _isPanelCollapsed;
-
-        private GameObject _progressRow;
-        private Image _progressFill;
-        private TMP_Text _progressLabel;
-        private readonly Image[] _stepDots = new Image[3];
-        private readonly TMP_Text[] _stepLabels = new TMP_Text[3];
-
-        private TMP_Text _stageTitleText;
-        private TMP_Text _teacherPromptText;
-        private TMP_Text _statusText;
-        private TMP_Text _hintText;
-        private GameObject _readingInputRow;
-        private TMP_InputField _readingInput;
-        private Button _recordBtn;
-        private Button _continueStage2Btn;
-        private Button _paramsBtn;
+        private Button _reportButton;
+        private TMP_Text _reportLabel;
+        private bool _restoreLock;
+        private GameObject _faultPanel;
+        private Camera _viewCamera;
+        private MeshRenderer[] _lampMeshes;
+        private static readonly Rect RightPanel = new Rect(.69f, .41f, .30f, .49f);
+        private static readonly Rect CompactPanel = new Rect(.69f, .54f, .30f, .36f);
+        // Leave room above the left panel for the previous circuit's solution.
+        private static readonly Rect LeftPanel = new Rect(.01f, .25f, .30f, .49f);
+        private Rect _panelRect = RightPanel;
+        private TMP_Text _stageTitleText, _teacherPromptText, _hintText;
         private Button _faultConfirmBtn;
-        private GameObject _faultButtonsRow;
-        private GameObject _diagnosisRow;
         private TMP_Text _diagnosisFeedback;
         private readonly Button[] _diagnosisBtns = new Button[3];
         private int _currentHintLevel;
-
         private GameObject _solutionCard;
-        private TMP_Text _solutionTitle;
-        private TMP_Text _solutionBody;
+        private TMP_Text _solutionTitle, _solutionBody;
 
         public void Initialize(LabBenchController bench, PlayerInteractor interactor, FirstPersonController player)
         {
             _bench = bench;
             _interactor = interactor;
             _sim = bench != null ? bench.Lesson : new Lesson25Simulation();
-            _isPanelCollapsed = PlayerPrefs.GetInt(PrefKeyHudCollapsed, 0) == 1;
+            _player = player;
+            if (player != null && player.CameraTransform != null)
+                _viewCamera = player.CameraTransform.GetComponent<Camera>();
+            if (bench != null && bench.LampBulbTransform != null)
+                _lampMeshes = bench.LampBulbTransform.parent.GetComponentsInChildren<MeshRenderer>();
+            _crosshair = GetComponent<CrosshairHUD>();
 
             TMP_FontAsset font = TMP_Settings.instance != null ? TMP_Settings.defaultFontAsset : null;
             _style = new ChalkboardStyle(font);
             BuildUI();
-            ApplyPanelCollapsedState();
+            if (bench != null) _sheet.AttachToNotebook(bench.transform);
 
-            if (_bench != null) _bench.EvaluationUpdated += OnEvaluationUpdated;
-            if (_interactor != null) _interactor.BlackboardInteracted += OnBlackboardInteracted;
+            if (_bench != null)
+            {
+                _bench.EvaluationUpdated += OnEvaluationUpdated;
+                _bench.SourceVoltageChanged += RefreshTableHeaders;
+            }
+            if (_interactor != null)
+            {
+                _interactor.BlackboardInteracted += OnBlackboardInteracted;
+                _interactor.ReportRequested += OpenReport;
+            }
             if (_sim != null)
             {
                 _sim.StageChanged += OnStageChanged;
                 _sim.ParamsChanged += RefreshTableHeaders;
-                _sim.EquipmentInspected += UpdateStagePromptText;
+                _sim.ProgressReset += ResetReport;
                 _sim.CellRecorded += OnCellRecorded;
             }
 
@@ -80,53 +80,256 @@ namespace Bai25.UI
 
         private void OnDestroy()
         {
-            if (_bench != null) _bench.EvaluationUpdated -= OnEvaluationUpdated;
-            if (_interactor != null) _interactor.BlackboardInteracted -= OnBlackboardInteracted;
+            if (_bench != null)
+            {
+                _bench.EvaluationUpdated -= OnEvaluationUpdated;
+                _bench.SourceVoltageChanged -= RefreshTableHeaders;
+            }
+            if (_interactor != null)
+            {
+                _interactor.BlackboardInteracted -= OnBlackboardInteracted;
+                _interactor.ReportRequested -= OpenReport;
+            }
             if (_sim != null)
             {
                 _sim.StageChanged -= OnStageChanged;
                 _sim.ParamsChanged -= RefreshTableHeaders;
-                _sim.EquipmentInspected -= UpdateStagePromptText;
+                _sim.ProgressReset -= ResetReport;
                 _sim.CellRecorded -= OnCellRecorded;
             }
+            if (_sheet != null && _sheet.IsOpen) CloseReport(false);
             _style?.Dispose();
         }
 
+        private bool CanViewReport => _sim.Stage is LessonStage.Stage1Guided or LessonStage.Stage2Independent
+            or LessonStage.Stage3FaultFinding or LessonStage.Results;
+
         private void Update()
         {
-            if (_sim == null) return;
+            if (_sim == null || (_interactor != null && _interactor.IsHandlingDevice)) return;
 #if ENABLE_INPUT_SYSTEM
-            bool nPressed = Keyboard.current != null && Keyboard.current.nKey.wasPressedThisFrame;
-            bool hPressed = Keyboard.current != null && Keyboard.current.hKey.wasPressedThisFrame;
+            var keyboard = Keyboard.current;
+            if (keyboard == null) return;
+            bool report = keyboard.pKey.wasPressedThisFrame;
+            bool escape = keyboard.escapeKey.wasPressedThisFrame;
+            bool skip = keyboard.nKey.wasPressedThisFrame;
+            bool hide = keyboard.hKey.wasPressedThisFrame;
 #else
-            bool nPressed = Input.GetKeyDown(KeyCode.N);
-            bool hPressed = Input.GetKeyDown(KeyCode.H);
+            bool report = Input.GetKeyDown(KeyCode.P);
+            bool escape = Input.GetKeyDown(KeyCode.Escape);
+            bool skip = Input.GetKeyDown(KeyCode.N);
+            bool hide = Input.GetKeyDown(KeyCode.H);
 #endif
-            if (hPressed) TogglePanelCollapsed();
-            if (nPressed) _sim.SkipToNextStage(Time.unscaledTime);
+            if (_sheet.IsOpen)
+            {
+                if (report || escape) CloseReport(!escape);
+                return;
+            }
+            if (report) OpenReport();
+            else if (skip) _sim.SkipToNextStage(Time.unscaledTime);
+            else if (hide && _sim.Stage == LessonStage.Stage3FaultFinding)
+                _faultPanel.SetActive(!_faultPanel.activeSelf);
         }
 
-        private void TogglePanelCollapsed()
+        private void LateUpdate()
         {
-            _isPanelCollapsed = !_isPanelCollapsed;
-            PlayerPrefs.SetInt(PrefKeyHudCollapsed, _isPanelCollapsed ? 1 : 0);
-            PlayerPrefs.Save();
-            ApplyPanelCollapsedState();
+            if (_faultPanel == null || !_faultPanel.activeSelf || _viewCamera == null ||
+                _lampMeshes == null || _lampMeshes.Length == 0 || _sheet.IsOpen) return;
+
+            Bounds bounds = _lampMeshes[0].bounds;
+            for (int i = 1; i < _lampMeshes.Length; i++) bounds.Encapsulate(_lampMeshes[i].bounds);
+            Rect next = GetFaultPanelRect(_viewCamera, bounds, _panelRect);
+            if (next == _panelRect) return;
+            _panelRect = next;
+            ChalkboardStyle.SetRect((RectTransform)_faultPanel.transform, next.min, next.max);
         }
 
-        private void ApplyPanelCollapsedState()
+        public static Rect GetFaultPanelRect(Camera camera, Bounds lamp, Rect previous = default)
         {
-            if (_sidePanel != null) _sidePanel.SetActive(!_isPanelCollapsed);
-            if (_collapseToggleLabel != null)
+            Vector3 min = lamp.min, max = lamp.max;
+            Vector2 lower = Vector2.positiveInfinity, upper = Vector2.negativeInfinity;
+            for (int i = 0; i < 8; i++)
             {
-                _collapseToggleLabel.text = _isPanelCollapsed ? "Hiện bảng [H]" : "Thu gọn [H]";
+                var corner = new Vector3((i & 1) == 0 ? min.x : max.x,
+                                         (i & 2) == 0 ? min.y : max.y,
+                                         (i & 4) == 0 ? min.z : max.z);
+                Vector3 point = camera.WorldToViewportPoint(corner);
+                if (point.z <= 0) continue;
+                lower = Vector2.Min(lower, point);
+                upper = Vector2.Max(upper, point);
             }
-            if (_collapseToggleBtn != null)
+
+            // Require extra clearance before returning, so small mouse movements
+            // along the panel edge do not keep swapping the controls.
+            bool Clear(Rect panel, float gap) => !panel.Overlaps(
+                Rect.MinMaxRect(lower.x - gap, lower.y - gap, upper.x + gap, upper.y + gap));
+
+            if (Clear(RightPanel, previous == LeftPanel || previous == CompactPanel ? .04f : .012f))
+                return RightPanel;
+            // Prefer staying above the loose bulb so the ammeter remains readable.
+            if (Clear(CompactPanel, previous == LeftPanel ? .04f : .012f))
+                return CompactPanel;
+            return LeftPanel;
+        }
+
+        private void OpenReport()
+        {
+            if (!CanViewReport || _sheet.IsOpen || _modals.IsOpen ||
+                (_interactor != null && _interactor.IsHandlingDevice)) return;
+            _restoreLock = Cursor.lockState == CursorLockMode.Locked;
+            SetModalActive(true);
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+            _sheet.SetVisible(true);
+            _sheet.Refresh(_sim, _teacherPromptText.text);
+            var eval = _sim.LatestEvaluation;
+            if (_sim.Stage is LessonStage.Stage3FaultFinding or LessonStage.Results)
+                SetFeedback("Phiếu đã ghi. Chọn một số đo để xem lời giải.", ChalkboardStyle.ChalkWhite);
+            else if (_sim.IsStage1PendingAdvance)
+                ShowComparison();
+            else OnEvaluationUpdated(eval);
+        }
+
+        private void CloseReport(bool resume)
+        {
+            if (!_sheet.IsOpen) return;
+            _sheet.SetVisible(false);
+            SetModalActive(false);
+            if (_player != null && resume && _restoreLock) _player.CaptureCursor();
+        }
+
+        private void SetFeedback(string text, Color color)
+        {
+            _sheet.Feedback.text = text;
+            _sheet.Feedback.color = color;
+        }
+
+        private void OnEvaluationUpdated(LiveCircuitEvaluation eval)
+        {
+            if (_sheet.IsOpen)
             {
-                RectTransform rt = _collapseToggleBtn.GetComponent<RectTransform>();
-                if (_isPanelCollapsed) ChalkboardStyle.SetRect(rt, new Vector2(0.87f, 0.94f), new Vector2(0.99f, 0.985f));
-                else ChalkboardStyle.SetRect(rt, new Vector2(0.64f, 0.94f), new Vector2(0.745f, 0.985f));
+                _sheet.Refresh(_sim, _teacherPromptText.text);
+                string message = eval.CanRecord
+                    ? "Nhập số đọc trên đồng hồ. Kết quả sẽ được ghi vào ô màu vàng."
+                    : eval.StatusMessage;
+                if (eval.IsOverLampRating) message = "Điện áp trên đèn vượt 6 V. " + message;
+                SetFeedback(message, eval.CanRecord && !eval.IsOverLampRating
+                    ? ChalkboardStyle.ChalkWhite : ChalkboardStyle.ChalkWarn);
             }
+            if (_sim.Stage == LessonStage.Stage3FaultFinding)
+                _faultConfirmBtn.interactable = _sim.IsCurrentFaultFixed(_bench.BuildSnapshot(), eval);
+        }
+
+        private void OnCellRecorded(ReportCellId cellId, decimal value, SolutionEntry solution)
+        {
+            _sheet.Tables.SetCellValue(cellId, value, _sim.LatestEvaluation.Board);
+            UpdateStagePromptText();
+        }
+
+        private void OnStageChanged()
+        {
+            CloseReport(false);
+            _currentHintLevel = 0;
+            _hintText.text = string.Empty;
+            _solutionCard.SetActive(false);
+            bool isFault = _sim.Stage == LessonStage.Stage3FaultFinding;
+            _faultPanel.SetActive(isFault);
+            _reportButton.gameObject.SetActive(CanViewReport);
+            if (isFault && _bench != null)
+            {
+                FaultCircuitPreset preset = _sim.GetCurrentFaultPreset();
+                if (preset != null)
+                {
+                    _bench.ApplyFaultPreset(preset);
+                    RefreshDiagnosisButtons(preset);
+                }
+            }
+            UpdateStagePromptText();
+            _modals.ShowCurrentStage();
+            _bench?.RefreshCircuit();
+        }
+
+        private void UpdateStagePromptText()
+        {
+            _reportLabel.text = $"Phiếu kết quả [P]    {_sim.RecordedValues.Count}/10";
+            switch (_sim.Stage)
+            {
+                case LessonStage.Stage1Guided:
+                    decimal volts = _bench != null ? _bench.GetSourceVoltage(0) : _sim.Params.BatteryVolts[0];
+                    _teacherPromptText.text = $"Dùng pin thứ nhất ({LessonFormat.Volts(volts)} V). Mắc ampe kế ở A(1), dây nối ở A(2) rồi đóng K. Ghi số đo. Mở K, đổi chỗ hai dụng cụ và đo lại.";
+                    break;
+                case LessonStage.Stage2Independent:
+                    _teacherPromptText.text = "Đo dòng điện ở hai vị trí với các pin còn lại. Đo điện áp tại V • NGUỒN và V • ĐÈN theo Bảng 25.2.";
+                    break;
+                case LessonStage.Stage3FaultFinding:
+                    FaultCircuitPreset preset = _sim.GetCurrentFaultPreset();
+                    _stageTitleText.text = $"Chặng 3: Tìm lỗi ({_sim.CurrentFaultIndex + 1}/4)   [H]";
+                    _teacherPromptText.text = preset != null
+                        ? $"{preset.Title}\nHiện tượng: {preset.SymptomText}\nSửa xong bấm [Tab] và xác nhận."
+                        : "Hoàn thành Chặng 3.";
+                    break;
+            }
+        }
+
+        private void RefreshTableHeaders()
+        {
+            if (_sim.Stage >= LessonStage.Stage3FaultFinding) return;
+            _sheet.Tables.RefreshHeaders(_sim, _bench);
+            UpdateStagePromptText();
+        }
+
+        private void ResetReport()
+        {
+            _sheet.Tables.ResetAll();
+            _sheet.Tables.RefreshHeaders(_sim, _bench);
+            _solutionCard.SetActive(false);
+        }
+
+        private void OnRecordClicked()
+        {
+            if (!_sheet.IsOpen || !_sim.LatestEvaluation.CanRecord) return;
+            string raw = _sheet.Reading.text.Trim().Replace(',', '.');
+            if (!decimal.TryParse(raw, System.Globalization.NumberStyles.AllowDecimalPoint |
+                    System.Globalization.NumberStyles.AllowLeadingSign,
+                    System.Globalization.CultureInfo.InvariantCulture, out decimal entered))
+            {
+                SetFeedback("Hãy nhập số đọc trên đồng hồ, ví dụ 0,13 hoặc 1,5.", ChalkboardStyle.ChalkWarn);
+                return;
+            }
+            if (!_sim.CommitWithStudentReading(entered, out _, out string feedback, out var solution,
+                    Time.unscaledTime, autoAdvance: false))
+            {
+                SetFeedback(feedback, ChalkboardStyle.ChalkError);
+                return;
+            }
+
+            // The last cell advances the simulation and closes the window synchronously.
+            if (!_sheet.IsOpen) return;
+            _sheet.Reading.SetTextWithoutNotify(string.Empty);
+            _sheet.Refresh(_sim, _teacherPromptText.text);
+            if (_sim.IsStage1PendingAdvance) ShowComparison();
+            else if (_sim.Params.SolutionMode == SolutionDisplayMode.AfterEachCell && solution.HasValue)
+                SetFeedback(solution.Value.FormatThreeLines(), ChalkboardStyle.ChalkGreen);
+            else SetFeedback(feedback, ChalkboardStyle.ChalkGreen);
+        }
+
+        private void ShowComparison()
+        {
+            decimal first = _sim.RecordedValues[ReportCellId.I_B0_Pos1];
+            decimal second = _sim.RecordedValues[ReportCellId.I_B0_Pos2];
+            string result = first == second ? "Cường độ dòng điện bằng nhau tại hai vị trí trong mạch nối tiếp."
+                : "Hãy kiểm tra điện áp nguồn và biến trở ở mỗi lần đo.";
+            SetFeedback($"A(1) chỉ {LessonFormat.Amps(first)} A, A(2) chỉ {LessonFormat.Amps(second)} A. {result}",
+                ChalkboardStyle.ChalkGreen);
+        }
+
+        private void ReviewCell(ReportCellId id)
+        {
+            if (_sim.Params.SolutionMode == SolutionDisplayMode.AtEnd && _sim.Stage != LessonStage.Results)
+                SetFeedback("Lời giải sẽ xuất hiện khi kết thúc bài.", ChalkboardStyle.ChalkWhite);
+            else if (_sim.TryGetSolutionForCell(id, out SolutionEntry entry))
+                SetFeedback(entry.FormatThreeLines(), ChalkboardStyle.ChalkGreen);
+            else SetFeedback("Ô này chưa có số đo. Hãy lắp mạch tương ứng để ghi kết quả.", ChalkboardStyle.ChalkWarn);
         }
 
         private void OnBlackboardInteracted()
@@ -144,229 +347,6 @@ namespace Bai25.UI
             {
                 _modals.ShowTeacherQuick(_teacherPromptText != null ? _teacherPromptText.text : string.Empty);
             }
-        }
-
-        private void OnEvaluationUpdated(LiveCircuitEvaluation eval)
-        {
-            if (_statusText != null)
-            {
-                if (eval.IsOverLampRating)
-                {
-                    _statusText.text = "Cảnh báo: Pin > 6 V (vượt định mức đèn). " + eval.StatusMessage;
-                    _statusText.color = ChalkboardStyle.ChalkWarn;
-                }
-                else
-                {
-                    _statusText.text = eval.StatusMessage;
-                    _statusText.color = eval.CanRecord ? ChalkboardStyle.ChalkGreen :
-                        eval.Reason == MeasurementEligibilityReason.ReversedPolarity ||
-                        eval.Reason == MeasurementEligibilityReason.OverScale
-                            ? ChalkboardStyle.ChalkError : ChalkboardStyle.ChalkWarn;
-                }
-            }
-
-            if (_recordBtn != null) _recordBtn.interactable = eval.CanRecord;
-            if (_faultConfirmBtn != null && _sim.Stage == LessonStage.Stage3FaultFinding)
-            {
-                _faultConfirmBtn.interactable = _sim.IsCurrentFaultFixed(_bench.BuildSnapshot(), eval);
-            }
-        }
-
-        private void OnCellRecorded(ReportCellId cellId, decimal value, SolutionEntry solution)
-        {
-            _tables?.SetCellValue(cellId, value);
-            RefreshProgressAndStepBadges();
-            if (_sim.Params.SolutionMode == SolutionDisplayMode.AfterEachCell)
-            {
-                ShowSolutionCard(solution);
-            }
-        }
-
-        private void OnStageChanged()
-        {
-            _currentHintLevel = 0;
-            if (_hintText != null) _hintText.text = string.Empty;
-
-            bool isFault = _sim.Stage == LessonStage.Stage3FaultFinding;
-            bool isMeasure = (_sim.Stage == LessonStage.Stage1Guided && !_sim.IsStage1PendingAdvance) ||
-                             _sim.Stage == LessonStage.Stage2Independent;
-            _faultButtonsRow?.SetActive(isFault);
-            _diagnosisRow?.SetActive(isFault);
-            _readingInputRow?.SetActive(isMeasure);
-            _continueStage2Btn?.gameObject.SetActive(_sim.IsStage1PendingAdvance);
-            _recordBtn?.gameObject.SetActive(isMeasure);
-            if (_paramsBtn != null) _paramsBtn.interactable = !_sim.AreParamsLocked;
-
-            if (isFault && _bench != null)
-            {
-                FaultCircuitPreset preset = _sim.GetCurrentFaultPreset();
-                if (preset != null)
-                {
-                    _bench.ApplyFaultPreset(preset);
-                    RefreshDiagnosisButtons(preset);
-                }
-            }
-
-            UpdateStagePromptText();
-            _modals?.ShowCurrentStage();
-            _bench?.RefreshCircuit();
-        }
-
-        private void UpdateStagePromptText()
-        {
-            if (_stageTitleText == null || _teacherPromptText == null) return;
-
-            switch (_sim.Stage)
-            {
-                case LessonStage.EnterClass:
-                    _stageTitleText.text = "Cảnh 0: Vào lớp (KHTN 8 – Bài 25)";
-                    _teacherPromptText.text = "Đi tới bảng đen và bấm [E] (hoặc bấm nút trên bảng) để bắt đầu tiết học.";
-                    break;
-                case LessonStage.InspectEquipment:
-                    _stageTitleText.text = $"Cảnh 1: Kiểm kê dụng cụ ({_sim.InspectedDevices.Count}/5)";
-                    _teacherPromptText.text = "Hãy nhìn vào đủ 5 loại dụng cụ trên bàn: Pin, Công tắc K, Ampe kế, Vôn kế, Đèn Đ.";
-                    break;
-                case LessonStage.ConfigureParams:
-                    _stageTitleText.text = "Cảnh 2: Cấu hình tham số";
-                    _teacherPromptText.text = "Kiểm tra tham số bài thí nghiệm và bấm \"Bắt đầu thí nghiệm\".";
-                    break;
-                case LessonStage.Stage1Guided:
-                    _stageTitleText.text = "Chặng 1: Làm theo hướng dẫn";
-                    _teacherPromptText.text =
-                        $"Dùng pin {LessonFormat.Volts(_sim.Params.BatteryVolts[0])} V. Mắc Ampe kế ở A(1) (dây nối ở A(2)), đóng K [E], bấm [Tab] rồi bấm \"Ghi số đo\". Sau đó mở K, đổi sang A(2) và ghi tiếp.";
-                    break;
-                case LessonStage.Stage2Independent:
-                    _stageTitleText.text = $"Chặng 2: Tự làm ({_sim.RecordedValues.Count}/10 ô)";
-                    _teacherPromptText.text =
-                        "Đo 8 ô còn lại (4 ô Bảng 25.1 + 4 ô Bảng 25.2), tổng 10/10. Lắp Vôn kế vào V•NGUỒN và V•ĐÈN cho 2 mức pin của Bảng 25.2.";
-                    break;
-                case LessonStage.Stage3FaultFinding:
-                    FaultCircuitPreset preset = _sim.GetCurrentFaultPreset();
-                    _stageTitleText.text = $"Chặng 3: Tìm lỗi ({_sim.CurrentFaultIndex + 1}/4)";
-                    _teacherPromptText.text = preset != null
-                        ? $"{preset.Title}\nHiện tượng: {preset.SymptomText}\nSửa xong bấm [Tab] → \"Xác nhận sửa\"."
-                        : "Hoàn thành Chặng 3.";
-                    break;
-                case LessonStage.Quiz:
-                    _stageTitleText.text = "Chặng 6: Câu hỏi cuối bài";
-                    _teacherPromptText.text = "Trả lời 3 câu trắc nghiệm trên bảng đen.";
-                    break;
-                case LessonStage.Results:
-                    _stageTitleText.text = "Cảnh 7: Kết quả tiết thực hành";
-                    _teacherPromptText.text = "Xem điểm số, nhận xét và bấm vào từng ô bảng để xem lại lời giải.";
-                    break;
-            }
-
-            RefreshProgressAndStepBadges();
-        }
-
-        private void RefreshProgressAndStepBadges()
-        {
-            if (_sim == null) return;
-            bool showProgress = _sim.Stage == LessonStage.InspectEquipment ||
-                                _sim.Stage == LessonStage.Stage1Guided ||
-                                _sim.Stage == LessonStage.Stage2Independent;
-            _progressRow?.SetActive(showProgress);
-
-            if (showProgress && _progressFill != null && _progressLabel != null)
-            {
-                bool inspecting = _sim.Stage == LessonStage.InspectEquipment;
-                int cur = inspecting ? _sim.InspectedDevices.Count : _sim.RecordedValues.Count;
-                int max = inspecting ? 5 : 10;
-                _progressFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01((float)cur / max), 1f);
-                _progressFill.color = cur >= max ? ChalkboardStyle.AccentGreen :
-                    inspecting ? ChalkboardStyle.ChalkGold : new Color(0.26f, 0.72f, 0.48f, 1f);
-                _progressLabel.text = inspecting ? $"Kiểm kê: {cur}/5 dụng cụ" : $"Đã ghi {cur}/10 ô";
-            }
-
-            bool[] done =
-            {
-                _sim.Stage > LessonStage.InspectEquipment || _sim.InspectedDevices.Count >= 5,
-                _sim.Stage > LessonStage.Stage2Independent || _sim.RecordedValues.Count >= 10,
-                _sim.Stage > LessonStage.Stage3FaultFinding
-            };
-            bool[] active =
-            {
-                _sim.Stage == LessonStage.InspectEquipment,
-                _sim.Stage == LessonStage.Stage1Guided || _sim.Stage == LessonStage.Stage2Independent,
-                _sim.Stage == LessonStage.Stage3FaultFinding
-            };
-
-            for (int i = 0; i < 3; i++)
-            {
-                if (_stepDots[i] != null)
-                {
-                    _stepDots[i].sprite = done[i] ? _style.StepDoneSprite : _style.StepPendingSprite;
-                    _stepDots[i].color = done[i] ? ChalkboardStyle.ChalkGreen :
-                        active[i] ? ChalkboardStyle.ChalkGold : new Color(0.75f, 0.80f, 0.76f, 0.7f);
-                }
-                if (_stepLabels[i] != null)
-                {
-                    _stepLabels[i].color = done[i] ? ChalkboardStyle.ChalkGreen :
-                        active[i] ? ChalkboardStyle.ChalkGold : new Color(0.82f, 0.86f, 0.82f, 0.8f);
-                }
-            }
-        }
-
-        private void RefreshTableHeaders()
-        {
-            if (_sim != null) _tables?.RefreshHeaders(_sim.Params);
-        }
-
-        private void OnRecordClicked()
-        {
-            if (_readingInput != null && _readingInputRow != null && _readingInputRow.activeSelf)
-            {
-                string raw = (_readingInput.text ?? string.Empty).Trim().Replace(',', '.');
-                if (raw.Length == 0 || !decimal.TryParse(raw, System.Globalization.NumberStyles.Number,
-                        System.Globalization.CultureInfo.InvariantCulture, out decimal entered))
-                {
-                    if (_statusText != null)
-                    {
-                        _statusText.text = "Hãy đọc kim đồng hồ rồi nhập số vào ô (vd: 0,13 hoặc 1,5).";
-                        _statusText.color = ChalkboardStyle.ChalkWarn;
-                    }
-                    return;
-                }
-
-                if (!_sim.CommitWithStudentReading(entered, out _, out string fb, out _, Time.unscaledTime, autoAdvance: false))
-                {
-                    if (_statusText != null)
-                    {
-                        _statusText.text = fb;
-                        _statusText.color = ChalkboardStyle.ChalkError;
-                    }
-                    return;
-                }
-
-                _readingInput.text = string.Empty;
-                if (_statusText != null)
-                {
-                    _statusText.text = fb;
-                    _statusText.color = ChalkboardStyle.ChalkGreen;
-                }
-            }
-            else if (!_sim.CommitCurrentMeasurement(out _, Time.unscaledTime, autoAdvance: false))
-            {
-                return;
-            }
-
-            if (_sim.IsStage1PendingAdvance)
-            {
-                decimal u0 = _sim.Params.BatteryVolts[0];
-                decimal i0 = CircuitMath.RoundCurrent(CircuitMath.CalculateRawCurrent(u0, _sim.Params.LampResistanceOhms, 0m));
-                ShowSolutionCard(new SolutionEntry(
-                    "Hoàn thành Chặng 1",
-                    $"dòng điện tại A(1) và A(2) với pin {LessonFormat.Volts(u0)} V.",
-                    $"I tại A(1) = I tại A(2) = {LessonFormat.Volts(u0)} / {LessonFormat.Ohms(_sim.Params.LampResistanceOhms)} ≈ {LessonFormat.Amps(i0)} A.",
-                    "Trong mạch nối tiếp, cường độ dòng điện như nhau tại mọi điểm. Bấm \"Tiếp tục →\" khi đọc xong."));
-                _recordBtn?.gameObject.SetActive(false);
-                _readingInputRow?.SetActive(false);
-                _continueStage2Btn?.gameObject.SetActive(true);
-            }
-
-            UpdateStagePromptText();
-            _bench?.RefreshCircuit();
         }
 
         private void OnHintClicked()
@@ -390,13 +370,8 @@ namespace Bai25.UI
                 ? $"Gợi ý 1{cost}: Mở K [E] trước khi đổi pin hoặc di chuyển dụng cụ. Chốt (+) luôn hướng về cực (+) pin."
                 : _currentHintLevel == 2
                     ? $"Gợi ý 2{cost}: Kiểm tra dây nối đã bắc qua ô A còn lại chưa, và Vôn kế đã đặt đúng V•NGUỒN hay V•ĐÈN chưa."
-                    : $"Gợi ý 3{cost}: Đóng K [E], đợi số đo hiện rõ trên đồng hồ rồi nhập số đọc và bấm [Tab] → \"Ghi số đo\".";
-            _hintText.text = msg;
-            if (_readingInputRow != null && _readingInputRow.activeSelf && _statusText != null)
-            {
-                _statusText.text = msg;
-                _statusText.color = ChalkboardStyle.ChalkWarn;
-            }
+                    : $"Gợi ý 3{cost}: Đóng K để đo dòng điện hoặc điện áp trên đèn. Đo điện áp nguồn ngay cả khi K mở.";
+            SetFeedback(msg, ChalkboardStyle.ChalkWarn);
         }
 
         private void RefreshDiagnosisButtons(FaultCircuitPreset preset)
@@ -423,8 +398,8 @@ namespace Bai25.UI
                     if (_sim.AnswerFaultDiagnosis(choiceIdx, out bool ok) && _diagnosisFeedback != null)
                     {
                         _diagnosisFeedback.text = ok
-                            ? "[Đúng] Giờ em hãy sửa mạch rồi bấm Xác nhận sửa!"
-                            : "[Chưa đúng] Quan sát lại đèn và kim đồng hồ nhé.";
+                            ? "[Đúng] Hãy sửa mạch rồi xác nhận."
+                            : "[Chưa đúng] Xem lại đèn và kim nhé.";
                         _diagnosisFeedback.color = ok ? ChalkboardStyle.ChalkGreen : ChalkboardStyle.ChalkError;
                     }
                 });
@@ -437,28 +412,13 @@ namespace Bai25.UI
             {
                 return;
             }
-            if (sol.HasValue) ShowSolutionCard(sol.Value);
-            AdvanceFaultUI();
+            if (sol.HasValue && _sim.Stage == LessonStage.Stage3FaultFinding)
+                ShowSolutionCard(sol.Value);
         }
 
         private void OnFaultSkipClicked()
         {
             _sim.SkipCurrentFault();
-            AdvanceFaultUI();
-        }
-
-        private void AdvanceFaultUI()
-        {
-            if (_sim.Stage == LessonStage.Stage3FaultFinding)
-            {
-                FaultCircuitPreset next = _sim.GetCurrentFaultPreset();
-                if (next != null)
-                {
-                    _bench?.ApplyFaultPreset(next);
-                    RefreshDiagnosisButtons(next);
-                }
-            }
-            UpdateStagePromptText();
         }
 
         private void ShowSolutionCard(SolutionEntry entry)
@@ -471,154 +431,70 @@ namespace Bai25.UI
 
         private void BuildUI()
         {
-            _collapseToggleBtn = _style.CreateButton("CollapseHudBtn", transform, "Thu gọn [H]", ChalkboardStyle.AccentWood, 12);
-            _collapseToggleLabel = _collapseToggleBtn.GetComponentInChildren<TMP_Text>();
-            _collapseToggleBtn.onClick.AddListener(TogglePanelCollapsed);
-
-            _sidePanel = _style.CreateSlicedPanel("LessonSidePanel", transform, _style.BoardSprite, Color.white);
-            ChalkboardStyle.SetRect(_sidePanel.GetComponent<RectTransform>(), new Vector2(0.75f, 0.03f), new Vector2(0.99f, 0.97f));
-
-            BuildStepStrip(_sidePanel.transform);
-            BuildHeaderAndProgress(_sidePanel.transform);
-            BuildActionRows(_sidePanel.transform);
-
-            _tables = new LessonReportTables(_style, _sidePanel.transform, cellId =>
-            {
-                if (_sim.TryGetSolutionForCell(cellId, out SolutionEntry entry)) ShowSolutionCard(entry);
-            });
-
+            _reportButton = _style.CreateButton("OpenReport", transform, "", LessonReportSheet.Ink, 16);
+            _reportLabel = _reportButton.GetComponentInChildren<TMP_Text>();
+            ChalkboardStyle.SetRect((RectTransform)_reportButton.transform, new Vector2(.79f, .92f), new Vector2(.98f, .98f));
+            _reportButton.onClick.AddListener(OpenReport);
+            BuildFaultPanel();
             BuildSolutionCard();
-            _modals = new LessonModals(_style, transform, _sim, _bench, () =>
-            {
-                _tables?.ResetAll();
-                RefreshProgressAndStepBadges();
-            });
+            _sheet = new LessonReportSheet(_style, transform, () => CloseReport(true), OnRecordClicked,
+                _sim.ConfirmAdvanceToStage2, OnHintClicked, ReviewCell);
+            _modals = new LessonModals(_style, transform, _sim, SetModalActive);
         }
 
-        private void BuildStepStrip(Transform parent)
+        private void SetModalActive(bool active)
         {
-            string[] names = { "Kiểm kê", "Đo 10 ô", "Tìm lỗi" };
-            for (int i = 0; i < 3; i++)
-            {
-                float xMin = 0.05f + i * 0.305f;
-                var dotGo = new GameObject($"StepDot_{i}");
-                dotGo.transform.SetParent(parent, false);
-                ChalkboardStyle.SetRect(dotGo.AddComponent<RectTransform>(), new Vector2(xMin, 0.935f), new Vector2(xMin + 0.06f, 0.968f));
-                _stepDots[i] = dotGo.AddComponent<Image>();
-                _stepDots[i].preserveAspect = true;
-                _stepDots[i].sprite = _style.StepPendingSprite;
-                _stepDots[i].raycastTarget = false;
-
-                _stepLabels[i] = _style.CreateText($"StepLbl_{i}", parent, names[i], 11, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.Left);
-                ChalkboardStyle.SetRect(_stepLabels[i].rectTransform, new Vector2(xMin + 0.065f, 0.932f), new Vector2(xMin + 0.30f, 0.972f));
-            }
+            if (active) _solutionCard.SetActive(false);
+            if (_player != null) _player.Inspecting = active;
+            _crosshair?.SetInspecting(active);
         }
 
-        private void BuildHeaderAndProgress(Transform parent)
+        private void BuildFaultPanel()
         {
-            _stageTitleText = _style.CreateText("StageTitle", parent, "BÀI 25", 16, ChalkboardStyle.ChalkGold, TextAlignmentOptions.Left);
+            _faultPanel = _style.CreateSlicedPanel("FaultPanel", transform, _style.BoardSprite, Color.white);
+            ChalkboardStyle.SetRect((RectTransform)_faultPanel.transform, _panelRect.min, _panelRect.max);
+            Transform parent = _faultPanel.transform;
+            _stageTitleText = _style.CreateText("StageTitle", parent, "", 17, ChalkboardStyle.ChalkGold, TextAlignmentOptions.Left);
             _stageTitleText.fontStyle = FontStyles.Bold;
-            ChalkboardStyle.SetRect(_stageTitleText.rectTransform, new Vector2(0.05f, 0.875f), new Vector2(0.95f, 0.928f));
-
-            _teacherPromptText = _style.CreateText("TeacherPrompt", parent, string.Empty, 12.5f, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.TopLeft);
-            ChalkboardStyle.SetRect(_teacherPromptText.rectTransform, new Vector2(0.05f, 0.745f), new Vector2(0.95f, 0.870f));
-
-            _progressRow = _style.CreateSlicedPanel("ProgressBarBg", parent, _style.ButtonSprite, new Color(0.08f, 0.16f, 0.13f, 0.95f));
-            ChalkboardStyle.SetRect(_progressRow.GetComponent<RectTransform>(), new Vector2(0.05f, 0.700f), new Vector2(0.95f, 0.738f));
-
-            GameObject fillGo = _style.CreateSlicedPanel("ProgressFill", _progressRow.transform, _style.ButtonSprite, ChalkboardStyle.AccentGreen);
-            _progressFill = fillGo.GetComponent<Image>();
-            ChalkboardStyle.SetRect(_progressFill.rectTransform, Vector2.zero, new Vector2(0f, 1f));
-
-            _progressLabel = _style.CreateText("ProgressLabel", _progressRow.transform, "Đã ghi 0/10 ô", 11.5f, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.Center);
-            _progressLabel.fontStyle = FontStyles.Bold;
-            ChalkboardStyle.SetRect(_progressLabel.rectTransform, Vector2.zero, Vector2.one);
-            _progressLabel.raycastTarget = false;
-
-            _statusText = _style.CreateText("StatusText", parent, string.Empty, 12, ChalkboardStyle.ChalkWarn, TextAlignmentOptions.TopLeft);
-            ChalkboardStyle.SetRect(_statusText.rectTransform, new Vector2(0.05f, 0.630f), new Vector2(0.95f, 0.694f));
-        }
-
-        private void BuildActionRows(Transform parent)
-        {
-            _recordBtn = _style.CreateButton("RecordMeasureBtn", parent, "Ghi số đo", ChalkboardStyle.AccentGreen, 13.5f);
-            ChalkboardStyle.SetRect(_recordBtn.GetComponent<RectTransform>(), new Vector2(0.05f, 0.562f), new Vector2(0.43f, 0.620f));
-            _recordBtn.onClick.AddListener(OnRecordClicked);
-            _recordBtn.interactable = false;
-
-            _continueStage2Btn = _style.CreateButton("ContinueStage2Btn", parent, "Tiếp tục →", ChalkboardStyle.AccentGreen, 12.5f);
-            ChalkboardStyle.SetRect(_continueStage2Btn.GetComponent<RectTransform>(), new Vector2(0.05f, 0.562f), new Vector2(0.43f, 0.620f));
-            _continueStage2Btn.onClick.AddListener(() => _sim.ConfirmAdvanceToStage2());
-            _continueStage2Btn.gameObject.SetActive(false);
-
-            Button hintBtn = _style.CreateButton("HintBtn", parent, "Gợi ý", ChalkboardStyle.AccentAmber, 12.5f);
-            ChalkboardStyle.SetRect(hintBtn.GetComponent<RectTransform>(), new Vector2(0.45f, 0.562f), new Vector2(0.69f, 0.620f));
-            hintBtn.onClick.AddListener(OnHintClicked);
-
-            _paramsBtn = _style.CreateButton("ParamsBtn", parent, "Tham số", ChalkboardStyle.AccentBlue, 12.5f);
-            ChalkboardStyle.SetRect(_paramsBtn.GetComponent<RectTransform>(), new Vector2(0.71f, 0.562f), new Vector2(0.95f, 0.620f));
-            _paramsBtn.onClick.AddListener(() => _modals.ShowParameters());
-
-            _faultButtonsRow = new GameObject("FaultButtonsRow");
-            _faultButtonsRow.transform.SetParent(parent, false);
-            ChalkboardStyle.SetRect(_faultButtonsRow.AddComponent<RectTransform>(), new Vector2(0.05f, 0.562f), new Vector2(0.95f, 0.620f));
-            _faultConfirmBtn = _style.CreateButton("ConfirmFaultBtn", _faultButtonsRow.transform, "Xác nhận sửa", ChalkboardStyle.AccentGreen, 12.5f);
-            ChalkboardStyle.SetRect(_faultConfirmBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.60f, 1f));
+            ChalkboardStyle.SetRect(_stageTitleText.rectTransform, new Vector2(.05f,.86f), new Vector2(.95f,.97f));
+            _teacherPromptText = _style.CreateText("TeacherPrompt", parent, "", 14, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.TopLeft);
+            ChalkboardStyle.SetRect(_teacherPromptText.rectTransform, new Vector2(.05f,.61f), new Vector2(.95f,.85f));
+            _hintText = _style.CreateText("HintText", parent, "", 13, ChalkboardStyle.ChalkWarn, TextAlignmentOptions.TopLeft);
+            ChalkboardStyle.SetRect(_hintText.rectTransform, new Vector2(.05f,.41f), new Vector2(.95f,.61f));
+            var faultButtonsRow = new GameObject("FaultButtonsRow");
+            faultButtonsRow.transform.SetParent(parent, false);
+            ChalkboardStyle.SetRect(faultButtonsRow.AddComponent<RectTransform>(), new Vector2(0.05f, 0.28f), new Vector2(0.95f, 0.395f));
+            _faultConfirmBtn = _style.CreateButton("ConfirmFaultBtn", faultButtonsRow.transform, "Xác nhận sửa", ChalkboardStyle.AccentGreen, 12.5f);
+            ChalkboardStyle.SetRect(_faultConfirmBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.425f, 1f));
             _faultConfirmBtn.onClick.AddListener(OnFaultConfirmClicked);
-            Button skipBtn = _style.CreateButton("SkipFaultBtn", _faultButtonsRow.transform, "Bỏ qua", ChalkboardStyle.AccentAmber, 12f);
-            ChalkboardStyle.SetRect(skipBtn.GetComponent<RectTransform>(), new Vector2(0.63f, 0f), new Vector2(1f, 1f));
+            Button skipBtn = _style.CreateButton("SkipFaultBtn", faultButtonsRow.transform, "Bỏ qua", ChalkboardStyle.AccentAmber, 12f);
+            ChalkboardStyle.SetRect(skipBtn.GetComponent<RectTransform>(), new Vector2(0.735f, 0f), new Vector2(1f, 1f));
             skipBtn.onClick.AddListener(OnFaultSkipClicked);
-            _faultButtonsRow.SetActive(false);
+            var hint = _style.CreateButton("HintBtn", faultButtonsRow.transform, "Gợi ý", ChalkboardStyle.AccentBlue, 13);
+            ChalkboardStyle.SetRect((RectTransform)hint.transform, new Vector2(.445f, 0), new Vector2(.715f, 1));
+            hint.onClick.AddListener(OnHintClicked);
 
-            _diagnosisRow = new GameObject("FaultDiagnosisRow");
-            _diagnosisRow.transform.SetParent(parent, false);
-            ChalkboardStyle.SetRect(_diagnosisRow.AddComponent<RectTransform>(), new Vector2(0.05f, 0.490f), new Vector2(0.95f, 0.556f));
-            _diagnosisFeedback = _style.CreateText("DiagPrompt", _diagnosisRow.transform, "Theo em lỗi là gì?", 11, ChalkboardStyle.ChalkWarn, TextAlignmentOptions.Left);
+            var diagnosisRow = new GameObject("FaultDiagnosisRow");
+            diagnosisRow.transform.SetParent(parent, false);
+            ChalkboardStyle.SetRect(diagnosisRow.AddComponent<RectTransform>(), new Vector2(0.05f, 0.04f), new Vector2(0.95f, 0.265f));
+            _diagnosisFeedback = _style.CreateText("DiagPrompt", diagnosisRow.transform, "Theo em lỗi là gì?", 11, ChalkboardStyle.ChalkWarn, TextAlignmentOptions.Left);
             ChalkboardStyle.SetRect(_diagnosisFeedback.rectTransform, new Vector2(0f, 0.56f), new Vector2(1f, 1f));
             for (int i = 0; i < 3; i++)
             {
                 float xMin = i * 0.34f;
-                _diagnosisBtns[i] = _style.CreateButton($"Diag_{i}", _diagnosisRow.transform, $"Lỗi {i + 1}", ChalkboardStyle.AccentBlue, 10.5f);
+                _diagnosisBtns[i] = _style.CreateButton($"Diag_{i}", diagnosisRow.transform, $"Lỗi {i + 1}", ChalkboardStyle.AccentBlue, 10.5f);
                 ChalkboardStyle.SetRect(_diagnosisBtns[i].GetComponent<RectTransform>(), new Vector2(xMin, 0f), new Vector2(xMin + 0.32f, 0.52f));
+                TMP_Text label = _diagnosisBtns[i].GetComponentInChildren<TMP_Text>();
+                label.enableAutoSizing = true;
+                label.fontSizeMin = 8;
+                label.fontSizeMax = 10.5f;
             }
-            _diagnosisRow.SetActive(false);
-
-            _hintText = _style.CreateText("HintText", parent, string.Empty, 11.5f, ChalkboardStyle.ChalkWarn, TextAlignmentOptions.TopLeft);
-            ChalkboardStyle.SetRect(_hintText.rectTransform, new Vector2(0.05f, 0.490f), new Vector2(0.95f, 0.556f));
-
-            BuildReadingInputRow(parent);
-        }
-
-        private void BuildReadingInputRow(Transform parent)
-        {
-            _readingInputRow = _style.CreateSlicedPanel("ReadingInputRow", parent, _style.ButtonSprite, new Color(0.06f, 0.14f, 0.11f, 0.96f));
-            ChalkboardStyle.SetRect(_readingInputRow.GetComponent<RectTransform>(), new Vector2(0.05f, 0.492f), new Vector2(0.95f, 0.550f));
-
-            TMP_Text lbl = _style.CreateText("ReadLbl", _readingInputRow.transform, "Số đọc:", 11.5f, ChalkboardStyle.ChalkGold, TextAlignmentOptions.Left);
-            ChalkboardStyle.SetRect(lbl.rectTransform, new Vector2(0.04f, 0.08f), new Vector2(0.32f, 0.92f));
-
-            GameObject inputGo = _style.CreateSlicedPanel("ReadingField", _readingInputRow.transform, _style.ButtonSprite, new Color(0.14f, 0.28f, 0.22f, 1f));
-            ChalkboardStyle.SetRect(inputGo.GetComponent<RectTransform>(), new Vector2(0.33f, 0.12f), new Vector2(0.96f, 0.88f));
-
-            _readingInput = inputGo.AddComponent<TMP_InputField>();
-            _readingInput.contentType = TMP_InputField.ContentType.Standard;
-            _readingInput.characterLimit = 8;
-
-            TMP_Text textComp = _style.CreateText("InputText", inputGo.transform, string.Empty, 12, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.Left);
-            ChalkboardStyle.SetRect(textComp.rectTransform, new Vector2(0.06f, 0f), new Vector2(0.94f, 1f));
-            TMP_Text placeholder = _style.CreateText("Placeholder", inputGo.transform, "vd: 0,13 hoặc 1,5", 11, new Color(0.75f, 0.82f, 0.78f, 0.65f), TextAlignmentOptions.Left);
-            ChalkboardStyle.SetRect(placeholder.rectTransform, new Vector2(0.06f, 0f), new Vector2(0.94f, 1f));
-
-            _readingInput.textViewport = inputGo.GetComponent<RectTransform>();
-            _readingInput.textComponent = textComp;
-            _readingInput.placeholder = placeholder;
-            _readingInputRow.SetActive(false);
         }
 
         private void BuildSolutionCard()
         {
             _solutionCard = _style.CreateSlicedPanel("SolutionCard", transform, _style.CardSprite, Color.white);
-            ChalkboardStyle.SetRect(_solutionCard.GetComponent<RectTransform>(), new Vector2(0.02f, 0.04f), new Vector2(0.46f, 0.24f));
+            ChalkboardStyle.SetRect(_solutionCard.GetComponent<RectTransform>(), new Vector2(0.02f, 0.76f), new Vector2(0.46f, 0.96f));
             _solutionTitle = _style.CreateText("SolTitle", _solutionCard.transform, "Lời giải", 15, ChalkboardStyle.ChalkGreen, TextAlignmentOptions.Left);
             _solutionTitle.fontStyle = FontStyles.Bold;
             ChalkboardStyle.SetRect(_solutionTitle.rectTransform, new Vector2(0.04f, 0.72f), new Vector2(0.84f, 0.94f));

@@ -15,8 +15,11 @@ namespace Bai25.Player
         [SerializeField] private Transform cameraTransform;
         [SerializeField] private float walkSpeed = 3.2f;
         [SerializeField] private float sprintSpeed = 5.2f;
+#if ENABLE_INPUT_SYSTEM
         [SerializeField] private float mouseSensitivity = 0.14f;
+#else
         [SerializeField] private float legacyMouseSensitivity = 2.2f;
+#endif
         [SerializeField] private float gravity = -18f;
 
         private CharacterController _controller;
@@ -27,6 +30,7 @@ namespace Bai25.Player
         private float _verticalVelocity;
 
         public bool Inspecting { get; set; }
+        public bool DraggingControl { get; set; }
         public int LockFrame { get; private set; } = -1;
 
         public Transform CameraTransform => cameraTransform;
@@ -53,6 +57,7 @@ namespace Bai25.Player
         {
             if (Inspecting) return;
             HandleCursorLock();
+            if (DraggingControl) return;
             HandleLook();
             HandleMovement();
         }

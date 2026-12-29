@@ -15012,6 +15012,7 @@ GameObject:
   - component: {fileID: 982166716}
   - component: {fileID: 982166718}
   - component: {fileID: 982166717}
+  - component: {fileID: 982166719}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -15019,6 +15020,14 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
+--- !u!81 &982166719
+AudioListener:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 982166715}
+  m_Enabled: 1
 --- !u!4 &982166716
 Transform:
   m_ObjectHideFlags: 0
@@ -15328,6 +15337,7 @@ GameObject:
   - component: {fileID: 1005226693}
   - component: {fileID: 1005226692}
   - component: {fileID: 1005226691}
+  - component: {fileID: 1005226694}
   m_Layer: 0
   m_Name: Blackboard
   m_TagString: Untagged
@@ -15335,6 +15345,23 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 69
   m_IsActive: 1
+--- !u!114 &1005226694
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1005226689}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 50cf4f8b1e2fd864f879346ade487192, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Bai25.Runtime::Bai25.Interaction.InteractableObject
+  deviceKind: 8
+  promptText: "[E] Mở bảng bài học"
+  canHoldWithMouse: 0
+  highlightRenderers:
+  - {fileID: 1005226691}
 --- !u!4 &1005226690
 Transform:
   m_ObjectHideFlags: 0

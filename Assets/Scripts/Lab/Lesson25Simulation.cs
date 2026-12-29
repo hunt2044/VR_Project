@@ -25,6 +25,7 @@ namespace Bai25.Lab
 
     public struct LiveCircuitEvaluation
     {
+        public BoardSnapshot Board;
         public bool IsMainSeriesClosed;
         public decimal RawCurrentAmps;
         public decimal RoundedAmps;
@@ -49,7 +50,6 @@ namespace Bai25.Lab
 
     public sealed class Lesson25Simulation
     {
-        private readonly HashSet<LabDeviceKind> _inspectedDevices = new HashSet<LabDeviceKind>();
         private readonly Dictionary<ReportCellId, decimal> _recordedValues = new Dictionary<ReportCellId, decimal>();
         private readonly Dictionary<ReportCellId, SolutionEntry> _cellSolutions = new Dictionary<ReportCellId, SolutionEntry>();
         private readonly List<FaultCircuitPreset> _faultPresets = new List<FaultCircuitPreset>();
@@ -73,14 +73,13 @@ namespace Bai25.Lab
         public float ExperimentStartTime { get; private set; }
         public float ExperimentEndTime { get; private set; }
 
-        public IReadOnlyCollection<LabDeviceKind> InspectedDevices => _inspectedDevices;
         public IReadOnlyDictionary<ReportCellId, decimal> RecordedValues => _recordedValues;
         public IReadOnlyList<FaultCircuitPreset> FaultPresets => _faultPresets;
         public IReadOnlyList<QuizQuestion> QuizQuestions => _quizQuestions;
 
         public event Action StageChanged;
+        public event Action ProgressReset;
         public event Action ParamsChanged;
-        public event Action EquipmentInspected;
         public event Action<ReportCellId, decimal, SolutionEntry> CellRecorded;
 
         public Lesson25Simulation()
@@ -107,27 +106,8 @@ namespace Bai25.Lab
         public void StartClass()
         {
             if (Stage != LessonStage.EnterClass) return;
-            Stage = LessonStage.InspectEquipment;
+            Stage = LessonStage.ConfigureParams;
             StageChanged?.Invoke();
-        }
-
-        public bool MarkEquipmentInspected(LabDeviceKind kind)
-        {
-            if (Stage != LessonStage.InspectEquipment || !IsInspectableDevice(kind))
-            {
-                return false;
-            }
-
-            bool added = _inspectedDevices.Add(kind);
-            if (added) EquipmentInspected?.Invoke();
-
-            if (_inspectedDevices.Count >= 5)
-            {
-                Stage = LessonStage.ConfigureParams;
-                StageChanged?.Invoke();
-            }
-
-            return added;
         }
 
         public bool ApplyParameters(LessonParams candidate, out string error)
@@ -172,8 +152,7 @@ namespace Bai25.Lab
         {
             switch (Stage)
             {
-                case LessonStage.EnterClass: Stage = LessonStage.InspectEquipment; break;
-                case LessonStage.InspectEquipment: MarkAllInspected(); Stage = LessonStage.ConfigureParams; break;
+                case LessonStage.EnterClass: Stage = LessonStage.ConfigureParams; break;
                 case LessonStage.ConfigureParams: ExperimentStartTime = currentTimeSeconds; Stage = LessonStage.Stage1Guided; break;
                 case LessonStage.Stage1Guided: Stage = LessonStage.Stage2Independent; break;
                 case LessonStage.Stage2Independent: CurrentFaultIndex = 0; Stage = LessonStage.Stage3FaultFinding; break;
@@ -208,13 +187,14 @@ namespace Bai25.Lab
 
             var eval = new LiveCircuitEvaluation
             {
+                Board = s,
                 IsMainSeriesClosed = isSeriesClosed,
                 RawCurrentAmps = rawCurrent,
                 RoundedAmps = ammeterOver ? Params.AmmeterMaxAmps : (isSeriesClosed ? CircuitMath.RoundCurrent(rawCurrent) : 0m),
                 RawVoltmeterVolts = rawVoltmeter,
                 RoundedVolts = voltmeterOver ? Params.VoltmeterMaxVolts : CircuitMath.RoundVoltage(rawVoltmeter),
                 LampBrightness = CircuitMath.CalculateLampBrightness(rawCurrent, isSeriesClosed, Params.RatedLampCurrent),
-                IsOverLampRating = isSeriesClosed && s.BatteryVolts > LessonParams.RatedLampVolts,
+                IsOverLampRating = lampVolts > LessonParams.RatedLampVolts,
                 IsAmmeterInstalled = ammeterInstalled,
                 IsAmmeterOverScale = ammeterOver,
                 IsVoltmeterInstalled = voltmeterInstalled,
@@ -235,7 +215,7 @@ namespace Bai25.Lab
             if (!eval.CanRecord || eval.TargetCell == ReportCellId.None) return false;
 
             _recordedValues[eval.TargetCell] = eval.RecordValue;
-            SolutionEntry built = LessonScoring.BuildSolutionForCell(Params, eval.TargetCell, eval.RecordValue);
+            SolutionEntry built = LessonScoring.BuildSolutionForCell(Params, eval);
             _cellSolutions[eval.TargetCell] = built;
             solution = built;
             CellRecorded?.Invoke(eval.TargetCell, eval.RecordValue, built);
@@ -263,11 +243,16 @@ namespace Bai25.Lab
 
             bool isCurrent = eval.TargetCell <= ReportCellId.I_B2_Pos2;
             decimal tolerance = isCurrent ? 0.02m : 0.1m;
+            if (studentReading < 0m)
+            {
+                feedback = "Số đo không được âm. Hãy kiểm tra cực của đồng hồ.";
+                return false;
+            }
             decimal diff = Math.Abs(studentReading - eval.RecordValue);
             if (diff > tolerance)
             {
-                string unit = isCurrent ? "A" : "V";
-                feedback = $"Số em nhập lệch quá ±{LessonFormat.Volts(tolerance)} {unit}. Quan sát lại kim đồng hồ nhé!";
+                string limit = isCurrent ? $"{LessonFormat.Amps(tolerance)} A" : $"{LessonFormat.Volts(tolerance)} V";
+                feedback = $"Số em nhập lệch quá ±{limit}. Quan sát lại kim đồng hồ nhé!";
                 return false;
             }
 
@@ -295,9 +280,12 @@ namespace Bai25.Lab
         public bool IsCurrentFaultFixed(BoardSnapshot s, LiveCircuitEvaluation eval)
         {
             FaultCircuitPreset preset = GetCurrentFaultPreset();
-            if (preset == null || !eval.IsMainSeriesClosed || eval.LampBrightness <= 0.001f) return false;
-            if (preset.Index == 2 && (!eval.IsAmmeterInstalled || eval.AmmeterReversed)) return false;
-            if (preset.Index == 3 && (!s.VoltmeterAtLamp || eval.VoltmeterReversed)) return false;
+            if (Stage != LessonStage.Stage3FaultFinding || preset == null ||
+                !eval.IsMainSeriesClosed || eval.LampBrightness <= 0.001f ||
+                eval.AmmeterReversed || eval.VoltmeterReversed ||
+                eval.IsAmmeterOverScale || eval.IsVoltmeterOverScale) return false;
+            if (preset.Index == 2 && !eval.IsAmmeterInstalled) return false;
+            if (preset.Index == 3 && !s.VoltmeterAtLamp) return false;
             return true;
         }
 
@@ -383,7 +371,7 @@ namespace Bai25.Lab
 
         private void ResetProgress(float currentTimeSeconds)
         {
-            _inspectedDevices.Clear();
+            LatestEvaluation = default;
             _recordedValues.Clear();
             _cellSolutions.Clear();
             _quizAnswers.Clear();
@@ -398,15 +386,7 @@ namespace Bai25.Lab
             IsCurrentFaultDiagnosed = false;
             ExperimentStartTime = currentTimeSeconds;
             ExperimentEndTime = currentTimeSeconds;
-        }
-
-        private void MarkAllInspected()
-        {
-            _inspectedDevices.Add(LabDeviceKind.Battery);
-            _inspectedDevices.Add(LabDeviceKind.Switch);
-            _inspectedDevices.Add(LabDeviceKind.Ammeter);
-            _inspectedDevices.Add(LabDeviceKind.Voltmeter);
-            _inspectedDevices.Add(LabDeviceKind.Lamp);
+            ProgressReset?.Invoke();
         }
 
         private void DetermineRecordEligibility(BoardSnapshot s, ref LiveCircuitEvaluation eval)
@@ -495,7 +475,7 @@ namespace Bai25.Lab
             if (Stage == LessonStage.Stage1Guided && s.BatteryIndex != 0)
             {
                 SetIneligible(ref eval, MeasurementEligibilityReason.WrongBatteryForStage1,
-                    $"Chặng 1 dùng mức pin thấp nhất ({LessonFormat.Volts(Params.BatteryVolts[0])} V).");
+                    "Chặng 1 dùng pin thứ nhất trong Bảng 25.1.");
                 return;
             }
             if (!s.SwitchClosed || !eval.IsMainSeriesClosed)
@@ -568,11 +548,6 @@ namespace Bai25.Lab
             _quizQuestions.Clear();
             _quizQuestions.AddRange(LessonPresets.BuildQuiz(Params, shuffleQuiz));
         }
-
-        private static bool IsInspectableDevice(LabDeviceKind kind)
-            => kind == LabDeviceKind.Battery || kind == LabDeviceKind.Switch ||
-               kind == LabDeviceKind.Ammeter || kind == LabDeviceKind.Voltmeter ||
-               kind == LabDeviceKind.Lamp;
 
         private static void SetIneligible(ref LiveCircuitEvaluation eval, MeasurementEligibilityReason reason, string message)
         {

@@ -35,9 +35,12 @@ namespace Bai25.Interaction
         private float _pressedAt;
 
         public event System.Action BlackboardInteracted;
+        public event System.Action ReportRequested;
 
         // Visual-only state and events for LabVisualEffects (Stage 2)
         public InteractableObject HoveredObject => _hovered;
+        public bool IsHandlingDevice => _heldObject != null || _pressed != null ||
+                                        (_inspector != null && _inspector.BlocksInput);
         public event System.Action<InteractableObject> HeldDeviceChanged;
         public event System.Action<InteractableObject> ErrorFeedbackTriggered;
         public event System.Action<InteractableObject> DevicePunched;
@@ -59,7 +62,7 @@ namespace Bai25.Interaction
 
         private void Update()
         {
-            if (cameraTransform == null || _inspector.BlocksInput)
+            if (cameraTransform == null || _inspector.BlocksInput || _player.Inspecting)
             {
                 return;
             }
@@ -67,6 +70,12 @@ namespace Bai25.Interaction
             if (_heldObject != null)
             {
                 UpdateHeldObject();
+                return;
+            }
+
+            if (_player.DraggingControl)
+            {
+                UpdateRheostatDrag();
                 return;
             }
 
@@ -95,7 +104,6 @@ namespace Bai25.Interaction
                 if (_hovered != null)
                 {
                     _hovered.SetHighlighted(true);
-                    labBench?.Lesson?.MarkEquipmentInspected(_hovered.DeviceKind);
                 }
             }
 
@@ -165,6 +173,14 @@ namespace Bai25.Interaction
             {
                 _pressed = _hovered;
                 _pressedAt = Time.unscaledTime;
+                if (_pressed != null && _pressed.DeviceKind == LabDeviceKind.Rheostat && labBench != null)
+                {
+                    // Ignore the button edge itself: WebGL may send a pointer recenter delta.
+                    _player.DraggingControl = held && !leftUp;
+                    if (_player.DraggingControl) ShowResistance();
+                    else _pressed = null;
+                    return;
+                }
             }
             if (_pressed == null) return;
 
@@ -175,9 +191,9 @@ namespace Bai25.Interaction
                 _hovered?.SetHighlighted(false);
                 _hovered = null;
                 _feedbackUntil = 0;
-                if (target.DeviceKind == LabDeviceKind.Blackboard)
+                if (target.DeviceKind is LabDeviceKind.Blackboard or LabDeviceKind.ReportSheet)
                 {
-                    BlackboardInteracted?.Invoke();
+                    ExecutePrimaryUse(target);
                 }
                 else
                 {
@@ -192,6 +208,59 @@ namespace Bai25.Interaction
             }
         }
 
+        private void UpdateRheostatDrag()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var mouse = Mouse.current;
+            bool held = mouse != null && mouse.leftButton.isPressed;
+            bool fine = Keyboard.current != null && Keyboard.current.shiftKey.isPressed;
+            float dx = held ? mouse.delta.ReadValue().x : 0f;
+#else
+            bool held = Input.GetMouseButton(0);
+            bool fine = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            float dx = Input.GetAxisRaw("Mouse X") * 10f;
+#endif
+            if (!held || Cursor.lockState != CursorLockMode.Locked || _pressed == null || labBench == null)
+            {
+                EndRheostatDrag();
+                return;
+            }
+
+            if (dx == 0f) return;
+            // Keep the contact moving in the direction of the mouse from either side of the table.
+            float direction = Mathf.Sign(Vector3.Dot(cameraTransform.right, _pressed.transform.right));
+            decimal next = ResistanceAfterDrag(labBench.RheostatOhms, dx * direction, fine);
+            if (next == labBench.RheostatOhms) return;
+            labBench.SetRheostat(next);
+            ShowResistance();
+        }
+
+        public static decimal ResistanceAfterDrag(decimal current, float horizontalDelta, bool fine)
+        {
+            decimal step = fine ? 0.1m : 0.2m;
+            return CircuitMath.RoundSetting(current + (decimal)horizontalDelta * step, CircuitMath.MaxRheostatOhms);
+        }
+
+        private void ShowResistance()
+        {
+            _feedbackUntil = 0;
+            hud?.SetPrompt($"Biến trở   {LessonFormat.Ohms(labBench.RheostatOhms)} Ω   ·   Shift để chỉnh chậm   ·   Thả chuột để giữ mức này");
+        }
+
+        private void EndRheostatDrag()
+        {
+            if (_player == null || !_player.DraggingControl) return;
+            _player.DraggingControl = false;
+            _pressed = null;
+        }
+
+        private void OnDisable() => EndRheostatDrag();
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused) EndRheostatDrag();
+        }
+
         private void ExecutePrimaryUse(InteractableObject target)
         {
             switch (target.DeviceKind)
@@ -200,12 +269,18 @@ namespace Bai25.Interaction
                     labBench?.ToggleSwitch();
                     DevicePunched?.Invoke(target);
                     break;
+                case LabDeviceKind.Rheostat:
+                    _inspector.Open(target);
+                    break;
                 case LabDeviceKind.Battery:
                     if (labBench != null && !labBench.TrySelectBattery(target, out string feedback))
                     {
                         ErrorFeedbackTriggered?.Invoke(target);
                         ShowFeedback(feedback);
                     }
+                    break;
+                case LabDeviceKind.ReportSheet:
+                    ReportRequested?.Invoke();
                     break;
                 case LabDeviceKind.Blackboard:
                     BlackboardInteracted?.Invoke();

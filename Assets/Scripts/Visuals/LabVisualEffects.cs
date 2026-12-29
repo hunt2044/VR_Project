@@ -13,7 +13,6 @@ namespace Bai25.Visuals
     /// 4. Chớp đỏ nhẹ ~0,3 s khi báo lỗi đấu sai.
     /// 5. Nhấn nảy nhẹ (punch scale) cho công tắc K và khi xoay cực [R].
     /// 6. Dây dẫn dương màu đỏ / âm màu đen có độ võng nhẹ.
-    /// 7. Pulse phát sáng nhẹ khi trỏ tới dụng cụ ở Cảnh 1 (kiểm kê).
     /// </summary>
     public sealed class LabVisualEffects : MonoBehaviour
     {
@@ -26,6 +25,7 @@ namespace Bai25.Visuals
         private Sprite _haloSprite;
 
         private readonly Dictionary<Transform, Renderer> _slotPads = new Dictionary<Transform, Renderer>();
+        private Mesh _slotFrame;
         private Material _padValidMat;
         private Material _padInvalidMat;
 
@@ -41,10 +41,6 @@ namespace Bai25.Visuals
         private Transform _punchTarget;
         private Vector3 _punchBaseScale;
         private float _punchTimer;
-
-        private InteractableObject _pulsedObject;
-        private readonly List<Renderer> _pulseRenderers = new List<Renderer>();
-        private readonly List<Color> _pulseOrigColors = new List<Color>();
 
         private float _currentBrightness;
 
@@ -84,6 +80,7 @@ namespace Bai25.Visuals
 
             if (_haloSprite != null) Destroy(_haloSprite);
             if (_haloTexture != null) Destroy(_haloTexture);
+            if (_slotFrame != null) Destroy(_slotFrame);
             if (_padValidMat != null) Destroy(_padValidMat);
             if (_padInvalidMat != null) Destroy(_padInvalidMat);
             if (_arrowMat != null) Destroy(_arrowMat);
@@ -95,7 +92,6 @@ namespace Bai25.Visuals
             UpdateGuideArrow();
             UpdateErrorFlash();
             UpdatePunchScale();
-            UpdateInspectPulse();
         }
 
         private void HandleEvaluationUpdated(LiveCircuitEvaluation eval)
@@ -132,6 +128,7 @@ namespace Bai25.Visuals
         private void HandleDevicePunch(InteractableObject device)
         {
             if (device == null) return;
+            if (device == _heldDevice) RefreshSlotPadHighlights();
             if (_punchTarget != null) _punchTarget.localScale = _punchBaseScale;
             _punchTarget = device.transform;
             _punchBaseScale = _punchTarget.localScale;
@@ -174,24 +171,57 @@ namespace Bai25.Visuals
         {
             if (_bench == null) return;
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-            _padValidMat = MakeGlowPadMaterial(urpLit, new Color(0.18f, 0.88f, 0.48f, 0.55f));
-            _padInvalidMat = MakeGlowPadMaterial(urpLit, new Color(0.92f, 0.28f, 0.26f, 0.42f));
+            _padValidMat = MakeGlowPadMaterial(urpLit, new Color(0.04f, 0.80f, 0.28f));
+            _padInvalidMat = MakeGlowPadMaterial(urpLit, new Color(0.92f, 0.13f, 0.08f));
+            _slotFrame = CreateSlotFrame();
 
             foreach (Transform slot in _bench.AllSlotTransforms)
             {
                 if (slot == null || _slotPads.ContainsKey(slot)) continue;
-                var pad = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                pad.name = $"SlotGlow_{slot.name}";
-                pad.transform.SetParent(slot, false);
-                pad.transform.localPosition = new Vector3(0f, 0.008f, 0f);
-                pad.transform.localScale = new Vector3(0.16f, 0.004f, 0.12f);
-                var col = pad.GetComponent<Collider>();
-                if (col != null) Destroy(col);
-                var r = pad.GetComponent<Renderer>();
+                // The battery snap rotates the cell sideways. Use the mounting surface's axes instead.
+                Transform board = slot.parent;
+                Transform plate = board.Find(slot == _bench.BatterySlotTransform ? "BatteryCradle" : slot.name + "_Plate");
+                var pad = new GameObject($"SlotGlow_{slot.name}");
+                pad.transform.SetParent(board, false);
+                if (plate != null)
+                {
+                    Vector3 size = plate.localScale;
+                    pad.transform.localPosition = plate.localPosition + Vector3.up * (size.y * 0.5f + 0.002f);
+                    pad.transform.localScale = new Vector3(size.x, 1f, size.z);
+                }
+                else
+                {
+                    // The lamp has a socket directly on the board, without a separate plate.
+                    pad.transform.localPosition = slot.localPosition + Vector3.up * 0.002f;
+                    pad.transform.localScale = new Vector3(0.14f, 1f, 0.12f);
+                }
+                pad.AddComponent<MeshFilter>().sharedMesh = _slotFrame;
+                var r = pad.AddComponent<MeshRenderer>();
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
                 r.enabled = false;
                 _slotPads[slot] = r;
             }
+        }
+
+        // A single open frame leaves the contacts and wiring visible, even with an opaque Lit shader.
+        private static Mesh CreateSlotFrame()
+        {
+            var mesh = new Mesh { name = "Slot outline" };
+            mesh.vertices = new[]
+            {
+                new Vector3(-0.5f, 0, -0.5f), new Vector3(-0.5f, 0, 0.5f),
+                new Vector3(0.5f, 0, 0.5f), new Vector3(0.5f, 0, -0.5f),
+                new Vector3(-0.47f, 0, -0.46f), new Vector3(-0.47f, 0, 0.46f),
+                new Vector3(0.47f, 0, 0.46f), new Vector3(0.47f, 0, -0.46f)
+            };
+            mesh.triangles = new[]
+            {
+                0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5,
+                2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7
+            };
+            mesh.RecalculateNormals();
+            return mesh;
         }
 
         private static Material MakeGlowPadMaterial(Shader shader, Color col)
@@ -255,17 +285,8 @@ namespace Bai25.Visuals
                     lr.material = m;
                 }
 
-                // Thêm độ võng nhẹ tự nhiên cho dây 2 điểm
                 if (lr.positionCount == 2)
-                {
-                    Vector3 a = lr.GetPosition(0);
-                    Vector3 b = lr.GetPosition(1);
-                    Vector3 mid = (a + b) * 0.5f + Vector3.down * 0.012f;
-                    lr.positionCount = 3;
-                    lr.SetPosition(0, a);
-                    lr.SetPosition(1, mid);
-                    lr.SetPosition(2, b);
-                }
+                    CircuitWire.SetSpan(lr, lr.GetPosition(0), lr.GetPosition(1));
             }
         }
 
@@ -275,11 +296,10 @@ namespace Bai25.Visuals
             foreach (KeyValuePair<Transform, Renderer> kv in _slotPads)
             {
                 if (kv.Value == null) continue;
-                kv.Value.enabled = show;
-                if (!show) continue;
-
-                bool accepts = _bench.DoesSlotAccept(_heldDevice.DeviceKind, kv.Key);
-                kv.Value.sharedMaterial = accepts ? _padValidMat : _padInvalidMat;
+                kv.Value.enabled = show && _bench.DoesSlotAccept(_heldDevice.DeviceKind, kv.Key)
+                    && !_bench.IsOccupied(kv.Key);
+                if (kv.Value.enabled)
+                    kv.Value.sharedMaterial = _bench.IsPolarityBlocked(_heldDevice) ? _padInvalidMat : _padValidMat;
             }
         }
 
@@ -322,8 +342,8 @@ namespace Bai25.Visuals
             if (!show) return;
 
             float bob = Mathf.Sin(Time.unscaledTime * 4.5f) * 0.025f;
-            _guideArrow.position = targetSlot.position + targetSlot.up * (0.24f + bob);
-            _guideArrow.Rotate(Vector3.up, 65f * Time.unscaledDeltaTime, Space.World);
+            _guideArrow.position = targetSlot.position + targetSlot.parent.up * (0.24f + bob);
+            _guideArrow.rotation = targetSlot.parent.rotation * Quaternion.Euler(0f, 65f * Time.unscaledTime, 0f);
         }
 
         private void UpdateErrorFlash()
@@ -363,58 +383,6 @@ namespace Bai25.Visuals
             float t = _punchTimer / 0.18f;
             float factor = 1f + Mathf.Sin(t * Mathf.PI) * 0.12f;
             _punchTarget.localScale = _punchBaseScale * factor;
-        }
-
-        private void UpdateInspectPulse()
-        {
-            if (_bench == null || _bench.Lesson == null || _interactor == null) return;
-
-            InteractableObject target = _bench.Lesson.Stage == LessonStage.InspectEquipment
-                ? _interactor.HoveredObject
-                : null;
-            if (target != null && target.DeviceKind == LabDeviceKind.Lamp) target = null;
-
-            if (_pulsedObject != target)
-            {
-                RestorePulseRenderers();
-                _pulsedObject = target;
-                if (_pulsedObject != null)
-                {
-                    foreach (Renderer r in _pulsedObject.GetComponentsInChildren<Renderer>())
-                    {
-                        if (r == null || r.material == null || !r.material.HasProperty("_EmissionColor")) continue;
-                        _pulseRenderers.Add(r);
-                        _pulseOrigColors.Add(r.material.GetColor("_EmissionColor"));
-                    }
-                }
-            }
-
-            if (_pulsedObject == null) return;
-
-            float pulse = 0.25f + 0.22f * (Mathf.Sin(Time.unscaledTime * 6f) * 0.5f + 0.5f);
-            Color c = new Color(0.28f, 0.58f, 0.85f) * pulse;
-            for (int i = 0; i < _pulseRenderers.Count; i++)
-            {
-                Renderer r = _pulseRenderers[i];
-                if (r == null || r.material == null) continue;
-                r.material.SetColor("_EmissionColor", c);
-                r.material.EnableKeyword("_EMISSION");
-            }
-        }
-
-        private void RestorePulseRenderers()
-        {
-            for (int i = 0; i < _pulseRenderers.Count; i++)
-            {
-                Renderer r = _pulseRenderers[i];
-                if (r == null || r.material == null) continue;
-                Color orig = i < _pulseOrigColors.Count ? _pulseOrigColors[i] : Color.black;
-                r.material.SetColor("_EmissionColor", orig);
-                if (orig.maxColorComponent <= 0.001f) r.material.DisableKeyword("_EMISSION");
-            }
-            _pulseRenderers.Clear();
-            _pulseOrigColors.Clear();
-            _pulsedObject = null;
         }
     }
 }

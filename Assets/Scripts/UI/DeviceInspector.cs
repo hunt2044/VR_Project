@@ -35,7 +35,7 @@ namespace Bai25.UI
         private int _closedFrame = -1;
 
         public bool BlocksInput => _target != null || _closedFrame == Time.frameCount;
-        private decimal Maximum => _source != null ? CircuitMath.VoltmeterMaxScaleVolts : CircuitMath.MaxRheostatOhms;
+        private decimal Maximum => _source != null ? LessonParams.MaxBatteryVolts : CircuitMath.MaxRheostatOhms;
         private decimal Value => _source != null ? (decimal)_source.Voltage : _bench.RheostatOhms;
 
         public void Initialize(Camera world, LabBenchController bench, CrosshairHUD hud, FirstPersonController player)
@@ -180,9 +180,13 @@ namespace Bai25.UI
             _brightness.text = (reading.Brightness * 100).ToString("0.#", Vi) + " %";
             string source = _bench.ActiveBattery == null ? "—" : _bench.ActiveBattery.Voltage.ToString("0.0", Vi) + " V";
             string resistance = _bench.RheostatOhms.ToString("0.0", Vi) + " Ω";
-            _formula.text = $"I = U / (12 Ω + R)\nNguồn {source}    ·    R = {resistance}";
+            var settings = _bench.Lesson.Params;
+            var board = _bench.BuildSnapshot();
+            string lamp = LessonFormat.Ohms(settings.LampResistanceOhms);
+            _formula.text = $"I = U / ({lamp} Ω + R)\nNguồn {source}    ·    R = {resistance}";
             _state.text = loose ? (_bench.IsSwitchClosed ? "Mở K để thay nguồn. Số đo thuộc mạch đang lắp." : "Nguồn này chưa lắp vào mạch.")
                 : _bench.ActiveBattery == null ? "Chưa lắp nguồn. Ngắm vào pin và nhấn E."
+                : !board.HasLamp ? "Chưa lắp bóng đèn. Mở K trước khi lắp."
                 : !_bench.IsComplete ? "Cần lắp đủ hai ô A. Mở K trước khi lắp."
                 : !_bench.IsSwitchClosed ? "K đang mở. Đóng K để có dòng điện."
                 : "K đã đóng   ·   Mạch kín";
@@ -197,8 +201,10 @@ namespace Bai25.UI
                 _hint.text = kind switch
                 {
                     LabDeviceKind.Ammeter => _bench.IsInstalled(_target) ? "Hai vị trí A trong cùng mạch nối tiếp có cường độ dòng điện bằng nhau." : "Ampe kế chưa lắp. Đặt vào một ô A và gắn dây nối ở ô còn lại.",
-                    LabDeviceKind.Voltmeter => _bench.IsInstalled(_target) ? "Vôn kế đang đo hai đầu đèn. Khi tăng biến trở, điện áp trên đèn giảm." : "Vôn kế chưa lắp. Đặt vào ô V • ĐÈN để đo hiệu điện thế hai đầu đèn.",
-                    LabDeviceKind.Lamp => "U đèn = I × 12 Ω\nTrong mô phỏng, đèn sáng tối đa ở 0,50 A. Dòng điện giảm một nửa thì độ sáng cũng giảm một nửa.",
+                    LabDeviceKind.Voltmeter when board.VoltmeterAtSource => "Vôn kế đang đo hai cực nguồn, kể cả khi K mở.",
+                    LabDeviceKind.Voltmeter when board.VoltmeterAtLamp => "Vôn kế đang đo hai đầu đèn. Khi tăng biến trở, điện áp trên đèn giảm.",
+                    LabDeviceKind.Voltmeter => "Đặt vôn kế vào ô V • NGUỒN hoặc V • ĐÈN để đo hiệu điện thế.",
+                    LabDeviceKind.Lamp => $"U đèn = I × {lamp} Ω\nĐèn sáng tối đa ở {LessonFormat.Amps(settings.RatedLampCurrent)} A.",
                     LabDeviceKind.Switch => "Mở K trước khi thay nguồn hoặc di chuyển dụng cụ. Có thể nhấn E khi ngắm vào công tắc.",
                     _ => "Để đo điện áp đèn mà không dùng ampe kế, hãy lắp một dây nối vào mỗi ô A."
                 };
@@ -207,6 +213,7 @@ namespace Bai25.UI
 
         public static string DeviceName(LabDeviceKind kind) => kind switch
         {
+            LabDeviceKind.Blackboard => "Bảng đen",
             LabDeviceKind.Battery => "Nguồn điện",
             LabDeviceKind.Rheostat => "Biến trở",
             LabDeviceKind.Switch => "Công tắc K",
@@ -216,14 +223,14 @@ namespace Bai25.UI
             _ => "Dây nối"
         };
 
-        private static string Explanation(LabDeviceKind kind) => kind switch
+        private string Explanation(LabDeviceKind kind) => kind switch
         {
-            LabDeviceKind.Battery => "Chỉnh nguồn từ 0 đến 6 V bằng thanh trượt hoặc ô nhập số. Khi điện trở không đổi, tăng gấp đôi điện áp sẽ tăng gấp đôi dòng điện.",
+            LabDeviceKind.Battery => $"Chỉnh nguồn từ 0 đến {LessonFormat.Volts(Maximum)} V bằng thanh trượt hoặc ô nhập số. Khi điện trở không đổi, tăng gấp đôi điện áp sẽ tăng gấp đôi dòng điện.",
             LabDeviceKind.Rheostat => "Biến trở mắc nối tiếp với đèn. Tăng điện trở từ 0 đến 48 Ω sẽ làm dòng điện giảm và đèn tối dần khi mạch kín.",
             LabDeviceKind.Switch => "Công tắc nối hoặc ngắt đường đi của dòng điện. Đóng K để dòng điện chạy qua khi mạch đã lắp đủ.",
-            LabDeviceKind.Lamp => "Đèn biến đổi điện năng thành ánh sáng và nhiệt. Trong bài này, điện trở của đèn luôn bằng 12 Ω.",
+            LabDeviceKind.Lamp => $"Đèn biến đổi điện năng thành ánh sáng và nhiệt. Điện trở của đèn là {LessonFormat.Ohms(_bench.Lesson.Params.LampResistanceOhms)} Ω.",
             LabDeviceKind.Ammeter => "Ampe kế đo cường độ dòng điện, đơn vị là ampe (A). Mắc nối tiếp để dòng điện chạy qua đồng hồ.",
-            LabDeviceKind.Voltmeter => "Vôn kế đo hiệu điện thế, đơn vị là vôn (V). Mắc song song với đèn để so sánh điện thế ở hai đầu đèn.",
+            LabDeviceKind.Voltmeter => "Vôn kế đo hiệu điện thế, đơn vị là vôn (V). Mắc song song với nguồn hoặc đèn để đo hiệu điện thế.",
             _ => "Dây nối cho dòng điện đi qua giữa hai đầu của một ô A. Ta coi điện trở của dây bằng 0 Ω."
         };
 

@@ -12,7 +12,8 @@ namespace Bai25.Lab
         Voltmeter = 5,
         Rheostat = 6,
         JumperWire = 7,
-        Blackboard = 8
+        Blackboard = 8,
+        ReportSheet = 9
     }
 
     /// <summary>

@@ -11,13 +11,13 @@ namespace Bai25.UI
     {
         private readonly ChalkboardStyle _style;
         private readonly Lesson25Simulation _sim;
-        private readonly LabBenchController _bench;
-        private readonly Action _onResetTables;
+        private readonly Action<bool> _setModalActive;
 
         private readonly GameObject _root;
         private readonly TMP_Text _title;
         private readonly TMP_Text _body;
-        private readonly Transform _contentArea;
+        private readonly RectTransform _card;
+        private readonly RectTransform _contentArea;
 
         private LessonParams _draftParams;
         private bool _quizAnsweredCurrent;
@@ -26,37 +26,36 @@ namespace Bai25.UI
             ChalkboardStyle style,
             Transform parent,
             Lesson25Simulation sim,
-            LabBenchController bench,
-            Action onResetTables)
+            Action<bool> setModalActive)
         {
             _style = style;
             _sim = sim;
-            _bench = bench;
-            _onResetTables = onResetTables;
+            _setModalActive = setModalActive;
 
             _root = _style.CreatePanel("LessonModal", parent, new Color(0.04f, 0.07f, 0.06f, 0.80f));
             ChalkboardStyle.SetRect(_root.GetComponent<RectTransform>(), Vector2.zero, Vector2.one);
 
             GameObject card = _style.CreateSlicedPanel("ModalCard", _root.transform, _style.BoardSprite, Color.white);
-            ChalkboardStyle.SetRect(card.GetComponent<RectTransform>(), new Vector2(0.16f, 0.11f), new Vector2(0.84f, 0.89f));
+            _card = card.GetComponent<RectTransform>();
 
             _title = _style.CreateText("ModalTitle", card.transform, string.Empty, 21, ChalkboardStyle.ChalkGold, TextAlignmentOptions.Center);
             _title.fontStyle = FontStyles.Bold;
-            ChalkboardStyle.SetRect(_title.rectTransform, new Vector2(0.05f, 0.86f), new Vector2(0.95f, 0.95f));
 
             _body = _style.CreateText("ModalBody", card.transform, string.Empty, 15.5f, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.TopLeft);
-            ChalkboardStyle.SetRect(_body.rectTransform, new Vector2(0.06f, 0.66f), new Vector2(0.94f, 0.84f));
 
             var area = new GameObject("ModalContentArea");
             area.transform.SetParent(card.transform, false);
-            ChalkboardStyle.SetRect(area.AddComponent<RectTransform>(), new Vector2(0.04f, 0.05f), new Vector2(0.96f, 0.64f));
-            _contentArea = area.transform;
+            _contentArea = area.AddComponent<RectTransform>();
             _root.SetActive(false);
         }
 
+        public bool IsOpen => _root.activeSelf;
+
         public void Hide()
         {
-            if (_root != null) _root.SetActive(false);
+            if (_root == null || !IsOpen) return;
+            _root.SetActive(false);
+            _setModalActive(false);
         }
 
         public void ShowCurrentStage()
@@ -80,80 +79,89 @@ namespace Bai25.UI
         public void ShowParameters()
         {
             _draftParams = _sim.Params.Clone();
-            Open("CẤU HÌNH THAM SỐ THÍ NGHIỆM (BÀI 25)",
-                "Chỉnh các tham số của thí nghiệm (chỉ chỉnh được trước Chặng 1):");
+            Open("BÀI 25  ·  CẤU HÌNH THAM SỐ THÍ NGHIỆM",
+                "Khi đo, nhấn <b>P</b> hoặc nhấp vào tờ phiếu trên sổ xanh để ghi kết quả.");
+            ChalkboardStyle.SetRect(_card, new Vector2(.065f, .045f), new Vector2(.935f, .955f));
+            ChalkboardStyle.SetRect(_title.rectTransform, new Vector2(.04f, .865f), new Vector2(.96f, .97f));
+            ChalkboardStyle.SetRect(_body.rectTransform, new Vector2(.05f, .805f), new Vector2(.95f, .88f));
+            ChalkboardStyle.SetRect(_contentArea, new Vector2(.055f, .055f), new Vector2(.945f, .79f));
+            _title.fontSize = 28;
+            _body.fontSize = 20;
+            _body.alignment = TextAlignmentOptions.Center;
 
-            TMP_Text errText = _style.CreateText("ParamError", _contentArea, string.Empty, 16, ChalkboardStyle.ChalkError, TextAlignmentOptions.Center);
-            ChalkboardStyle.SetRect(errText.rectTransform, new Vector2(0.04f, 0.14f), new Vector2(0.96f, 0.22f));
+            TMP_Text errText = _style.CreateText("ParamError", _contentArea, string.Empty, 18, ChalkboardStyle.ChalkWarn, TextAlignmentOptions.Center);
+            ChalkboardStyle.SetRect(errText.rectTransform, new Vector2(.01f, .135f), new Vector2(.99f, .255f));
 
             RefreshParamRows(errText);
         }
 
         private void ShowIntro()
         {
-            Open("KHTN 8 – BÀI 25: ĐO CƯỜNG ĐỘ DÒNG ĐIỆN VÀ HIỆU ĐIỆN THẾ",
-                "Cô giáo: \"Chào các em. Hôm nay lớp mình thực hành đo cường độ dòng điện và hiệu điện thế. " +
-                "Em sẽ qua ba chặng: làm theo hướng dẫn, tự làm, rồi tìm lỗi.\"\n\n" +
-                "Phím tắt: WASD di chuyển | E tương tác | Giữ chuột trái kéo/thả | R xoay cực | Tab bật/tắt chuột | H ẩn/hiện bảng | N nhảy chặng.");
-            AddButton("Bắt đầu tiết học", ChalkboardStyle.AccentGreen, new Vector2(0.32f, 0.08f), new Vector2(0.68f, 0.22f), _sim.StartClass);
+            Open("KHTN 8  ·  BÀI 25\nĐO CƯỜNG ĐỘ DÒNG ĐIỆN VÀ HIỆU ĐIỆN THẾ",
+                "Chào các em! Hôm nay chúng ta sẽ lắp mạch theo hướng dẫn, tự đo và ghi kết quả, rồi tìm lỗi trong bốn mạch điện.\n\n" +
+                "<b>WASD</b>  Di chuyển     <b>Chuột</b>  Nhìn quanh     <b>Tab</b>  Bật/tắt con trỏ\n" +
+                "<b>E</b>  Tương tác     <b>R</b>  Xoay cực     <b>P</b>  Mở phiếu kết quả\n\n" +
+                "Giữ chuột trái để kéo và thả dụng cụ. Ngắm vào biến trở rồi kéo ngang để chỉnh điện trở.\n" +
+                "<b>N</b>  Chuyển sang chặng tiếp theo", intro: true);
+            AddButton("Bắt đầu tiết học", ChalkboardStyle.AccentGreen, new Vector2(0.32f, 0.06f),
+                new Vector2(0.68f, 0.24f), _sim.StartClass, 21);
         }
 
         private void RefreshParamRows(TMP_Text errText)
         {
             ClearChildren(_contentArea, keepName: "ParamError");
 
-            BuildParamRow(0.84f,
-                $"Pin U1/U2/U3: {LessonFormat.Volts(_draftParams.BatteryVolts[0])} / {LessonFormat.Volts(_draftParams.BatteryVolts[1])} / {LessonFormat.Volts(_draftParams.BatteryVolts[2])} V",
-                "Pin càng lớn thì hiệu điện thế giữa hai cực càng lớn.",
-                "U3 -1,5", () => { _draftParams.BatteryVolts[2] = (decimal)Mathf.Max(4.5f, (float)_draftParams.BatteryVolts[2] - 1.5f); RefreshParamRows(errText); },
-                "U3 +1,5", () => { _draftParams.BatteryVolts[2] = (decimal)Mathf.Min(9.0f, (float)_draftParams.BatteryVolts[2] + 1.5f); RefreshParamRows(errText); });
+            BuildParamRow(1f,
+                $"Điện áp pin     {LessonFormat.Volts(_draftParams.BatteryVolts[0])} V  /  {LessonFormat.Volts(_draftParams.BatteryVolts[1])} V  /  {LessonFormat.Volts(_draftParams.BatteryVolts[2])} V",
+                "Chỉnh điện áp pin thứ ba theo bước 1,5 V.",
+                "− 1,5 V", () => { _draftParams.BatteryVolts[2] = Math.Max(4.5m, _draftParams.BatteryVolts[2] - 1.5m); RefreshParamRows(errText); },
+                "+ 1,5 V", () => { _draftParams.BatteryVolts[2] = Math.Min(9m, _draftParams.BatteryVolts[2] + 1.5m); RefreshParamRows(errText); });
 
-            BuildParamRow(0.68f,
+            BuildParamRow(.84f,
                 $"Điện trở bóng đèn R = {LessonFormat.Ohms(_draftParams.LampResistanceOhms)} Ω",
-                "Với cùng một pin, R càng lớn thì dòng điện càng nhỏ, đèn càng tối.",
-                "R -1 Ω", () => { _draftParams.LampResistanceOhms = Math.Max(6m, _draftParams.LampResistanceOhms - 1m); RefreshParamRows(errText); },
-                "R +1 Ω", () => { _draftParams.LampResistanceOhms = Math.Min(24m, _draftParams.LampResistanceOhms + 1m); RefreshParamRows(errText); });
+                "Với cùng một pin, tăng R thì dòng điện giảm.",
+                "− 1 Ω", () => { _draftParams.LampResistanceOhms = Math.Max(6m, _draftParams.LampResistanceOhms - 1m); RefreshParamRows(errText); },
+                "+ 1 Ω", () => { _draftParams.LampResistanceOhms = Math.Min(24m, _draftParams.LampResistanceOhms + 1m); RefreshParamRows(errText); });
 
-            BuildParamRow(0.52f,
-                $"Thang Ampe kế: 0 – {LessonFormat.Volts(_draftParams.AmmeterMaxAmps)} A | Vôn kế: 0 – {LessonFormat.Volts(_draftParams.VoltmeterMaxVolts)} V",
-                "Chọn thang lớn hơn dòng/áp cần đo; vượt thang sẽ không ghi được.",
+            BuildParamRow(.68f,
+                $"Ampe kế  0 – {LessonFormat.Volts(_draftParams.AmmeterMaxAmps)} A     Vôn kế  0 – {LessonFormat.Volts(_draftParams.VoltmeterMaxVolts)} V",
+                "Chọn thang đo đủ lớn để ghi được số đo.",
                 "Đổi thang A", () => { _draftParams.AmmeterMaxAmps = _draftParams.AmmeterMaxAmps == 0.6m ? 3.0m : 0.6m; RefreshParamRows(errText); },
                 "Đổi thang V", () => { _draftParams.VoltmeterMaxVolts = _draftParams.VoltmeterMaxVolts == 7.5m ? 15.0m : 7.5m; RefreshParamRows(errText); });
 
-            BuildParamRow(0.42f,
-                $"Bảng 25.2 đo: Pin {_draftParams.VoltageBatteryIndexA + 1} & Pin {_draftParams.VoltageBatteryIndexB + 1} | Lời giải: {(_draftParams.SolutionMode == SolutionDisplayMode.AfterEachCell ? "Sau mỗi ô" : "Cuối bài")}",
-                "Chọn 2 mức pin để so sánh U nguồn và U đèn; chọn thời điểm hiện Lời giải.",
-                "Đổi 2 pin", () =>
+            BuildParamRow(.52f,
+                $"Bảng 25.2     Pin {_draftParams.VoltageBatteryIndexA + 1} và pin {_draftParams.VoltageBatteryIndexB + 1}",
+                _draftParams.SolutionMode == SolutionDisplayMode.AfterEachCell ? "Hiện lời giải sau mỗi ô." : "Hiện lời giải vào cuối bài.",
+                "Đổi cặp pin", () =>
                 {
                     if (_draftParams.VoltageBatteryIndexB == 1) _draftParams.VoltageBatteryIndexB = 2;
                     else { _draftParams.VoltageBatteryIndexA = 0; _draftParams.VoltageBatteryIndexB = 1; }
                     RefreshParamRows(errText);
                 },
-                "Chế độ Lời giải", () =>
+                "Đổi thời điểm", () =>
                 {
                     _draftParams.SolutionMode = _draftParams.SolutionMode == SolutionDisplayMode.AfterEachCell
                         ? SolutionDisplayMode.AtEnd : SolutionDisplayMode.AfterEachCell;
                     RefreshParamRows(errText);
                 });
 
-            TMP_Text expected = _style.CreateText("ExpectedI", _contentArea, BuildExpectedCurrentsText(), 15, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.Center);
-            ChalkboardStyle.SetRect(expected.rectTransform, new Vector2(0.04f, 0.23f), new Vector2(0.96f, 0.30f));
+            TMP_Text expected = _style.CreateText("ExpectedI", _contentArea, BuildExpectedCurrentsText(), 20, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.Center);
+            ChalkboardStyle.SetRect(expected.rectTransform, new Vector2(.01f, .255f), new Vector2(.99f, .35f));
 
             bool valid = _draftParams.Validate(out string err);
             errText.text = valid ? string.Empty : err;
 
-            Button resetBtn = _style.CreateButton("ResetParamsBtn", _contentArea, "Khôi phục mặc định", ChalkboardStyle.AccentAmber, 16);
-            ChalkboardStyle.SetRect(resetBtn.GetComponent<RectTransform>(), new Vector2(0.12f, 0.01f), new Vector2(0.45f, 0.12f));
+            Button resetBtn = _style.CreateButton("ResetParamsBtn", _contentArea, "Khôi phục mặc định", ChalkboardStyle.AccentAmber, 21);
+            ChalkboardStyle.SetRect(resetBtn.GetComponent<RectTransform>(), new Vector2(.1f, 0), new Vector2(.48f, .12f));
             resetBtn.onClick.AddListener(() => { _draftParams.ResetDefaults(); RefreshParamRows(errText); });
 
-            Button startBtn = _style.CreateButton("StartExpBtn", _contentArea, "Bắt đầu thí nghiệm", ChalkboardStyle.AccentGreen, 18);
-            ChalkboardStyle.SetRect(startBtn.GetComponent<RectTransform>(), new Vector2(0.55f, 0.01f), new Vector2(0.88f, 0.12f));
+            Button startBtn = _style.CreateButton("StartExpBtn", _contentArea, "Bắt đầu thí nghiệm", ChalkboardStyle.AccentGreen, 22);
+            ChalkboardStyle.SetRect(startBtn.GetComponent<RectTransform>(), new Vector2(.52f, 0), new Vector2(.9f, .12f));
             startBtn.interactable = valid;
             startBtn.onClick.AddListener(() =>
             {
                 if (_sim.ApplyParameters(_draftParams, out string e))
                 {
-                    _bench?.ApplyLessonParameters(_sim.Params);
                     _sim.StartExperiment(Time.unscaledTime, out _);
                 }
                 else
@@ -188,15 +196,15 @@ namespace Bai25.UI
             Action onBtnB)
         {
             TMP_Text t = _style.CreateText("Title", _contentArea,
-                $"{title}\n<size=13><color=#C6D4CC>{note}</color></size>", 16, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.Left);
-            ChalkboardStyle.SetRect(t.rectTransform, new Vector2(0.04f, yTop - 0.13f), new Vector2(0.62f, yTop));
+                $"<b>{title}</b>\n<size=18><color=#D1E1D8>{note}</color></size>", 22, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.Left);
+            ChalkboardStyle.SetRect(t.rectTransform, new Vector2(0, yTop - .16f), new Vector2(.58f, yTop));
 
-            Button bA = _style.CreateButton("BtnA", _contentArea, btnALabel, ChalkboardStyle.AccentBlue, 14);
-            ChalkboardStyle.SetRect(bA.GetComponent<RectTransform>(), new Vector2(0.64f, yTop - 0.11f), new Vector2(0.79f, yTop - 0.02f));
+            Button bA = _style.CreateButton("BtnA", _contentArea, btnALabel, ChalkboardStyle.AccentBlue, 19);
+            ChalkboardStyle.SetRect(bA.GetComponent<RectTransform>(), new Vector2(.60f, yTop - .135f), new Vector2(.79f, yTop - .025f));
             bA.onClick.AddListener(() => onBtnA());
 
-            Button bB = _style.CreateButton("BtnB", _contentArea, btnBLabel, ChalkboardStyle.AccentBlue, 14);
-            ChalkboardStyle.SetRect(bB.GetComponent<RectTransform>(), new Vector2(0.81f, yTop - 0.11f), new Vector2(0.96f, yTop - 0.02f));
+            Button bB = _style.CreateButton("BtnB", _contentArea, btnBLabel, ChalkboardStyle.AccentBlue, 19);
+            ChalkboardStyle.SetRect(bB.GetComponent<RectTransform>(), new Vector2(.81f, yTop - .135f), new Vector2(1, yTop - .025f));
             bB.onClick.AddListener(() => onBtnB());
         }
 
@@ -209,7 +217,11 @@ namespace Bai25.UI
             Open($"CÂU HỎI CUỐI BÀI ({_sim.CurrentQuizIndex + 1}/3)", q.Prompt);
 
             TMP_Text feedback = _style.CreateText("QuizFeedback", _contentArea, string.Empty, 16, ChalkboardStyle.ChalkGreen, TextAlignmentOptions.Left);
-            ChalkboardStyle.SetRect(feedback.rectTransform, new Vector2(0.06f, 0.04f), new Vector2(0.94f, 0.22f));
+            ChalkboardStyle.SetRect(feedback.rectTransform, new Vector2(0.06f, 0.01f), new Vector2(0.65f, 0.23f));
+            feedback.raycastTarget = false;
+            feedback.fontSizeMin = 11;
+            feedback.fontSizeMax = 16;
+            feedback.enableAutoSizing = true;
 
             for (int i = 0; i < q.Options.Length; i++)
             {
@@ -237,7 +249,7 @@ namespace Bai25.UI
         {
             var score = _sim.CalculateScore();
             int totalSec = Mathf.RoundToInt(score.ElapsedSeconds);
-            string praise = score.TotalScore >= 85
+            string praise = score.TotalScore >= 85 && _sim.RecordedValues.Count == 10 && _sim.FaultFixedCount == 4
                 ? "Xuất sắc! Em đã làm đủ hai bảng và sửa hết lỗi."
                 : score.TotalScore >= 60
                     ? "Khá tốt! Em đã nắm được cách đo I và U."
@@ -247,10 +259,10 @@ namespace Bai25.UI
                 $"{praise}\n" +
                 $"• Điểm: Bảng {score.TableScore}/40 | Tìm lỗi {score.FaultScore}/24 | Trắc nghiệm {score.QuizScore}/18 | Gợi ý {score.NoHintBonus}/10 | Tốc độ {score.SpeedBonus}/8\n" +
                 $"• Thời gian: {totalSec / 60:00}:{totalSec % 60:00} | Số lần dùng gợi ý: {score.HintCount}\n" +
-                "Nhận xét 1: Trong mạch nối tiếp, I như nhau tại mọi điểm. Nhận xét 2: U nguồn tăng thì I tăng, đèn sáng hơn; U đèn = U nguồn.");
+                "Trong mạch nối tiếp, I như nhau tại mọi điểm. Khi K đóng, U nguồn = U đèn + U biến trở. Nếu biến trở ở 0 Ω thì U đèn = U nguồn.");
 
             TMP_Text detail = _style.CreateText("StepsList", _contentArea,
-                "Đối chiếu 2 sơ đồ mạch mẫu bên dưới. Bấm \"Lời giải từng bước\" hoặc từng ô bảng phải để xem chi tiết.",
+                "Đối chiếu 2 sơ đồ mạch mẫu bên dưới. Bấm \"Lời giải từng bước\" để xem chi tiết hoặc đóng bảng và nhấn P để xem phiếu.",
                 13.5f, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.TopLeft);
             ChalkboardStyle.SetRect(detail.rectTransform, new Vector2(0.04f, 0.80f), new Vector2(0.96f, 0.96f));
 
@@ -271,12 +283,10 @@ namespace Bai25.UI
             AddButton("Đóng", ChalkboardStyle.AccentBlue, new Vector2(0.30f, 0.02f), new Vector2(0.45f, 0.14f), Hide);
             AddButton("Đổi tham số", ChalkboardStyle.AccentAmber, new Vector2(0.47f, 0.02f), new Vector2(0.68f, 0.14f), () =>
             {
-                _onResetTables?.Invoke();
                 _sim.Replay(keepParams: false, Time.unscaledTime);
             });
             AddButton("Chơi lại (giữ tham số)", ChalkboardStyle.AccentGreen, new Vector2(0.70f, 0.02f), new Vector2(0.96f, 0.14f), () =>
             {
-                _onResetTables?.Invoke();
                 _sim.Replay(keepParams: true, Time.unscaledTime);
             });
         }
@@ -289,11 +299,15 @@ namespace Bai25.UI
             Texture2D tex = Resources.Load<Texture2D>(resourcePath);
             if (tex != null)
             {
-                var imgGo = new GameObject("DiagramImg");
-                imgGo.transform.SetParent(card.transform, false);
-                ChalkboardStyle.SetRect(imgGo.AddComponent<RectTransform>(), new Vector2(0.04f, 0.16f), new Vector2(0.96f, 0.94f));
-                var raw = imgGo.AddComponent<RawImage>();
-                raw.texture = tex;
+                var area = new GameObject("DiagramArea", typeof(RectTransform));
+                area.transform.SetParent(card.transform, false);
+                ChalkboardStyle.SetRect((RectTransform)area.transform, new Vector2(0.04f, 0.16f), new Vector2(0.96f, 0.94f));
+                var image = new GameObject("DiagramImg", typeof(RectTransform));
+                image.transform.SetParent(area.transform, false);
+                image.AddComponent<RawImage>().texture = tex;
+                var fit = image.AddComponent<AspectRatioFitter>();
+                fit.aspectRatio = (float)tex.width / tex.height;
+                fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
             }
 
             TMP_Text cap = _style.CreateText("Caption", card.transform, caption, 12, ChalkboardStyle.ChalkGold, TextAlignmentOptions.Center);
@@ -313,19 +327,28 @@ namespace Bai25.UI
             detail.text = sb.Length > 0 ? sb.ToString() : "Chưa có ô nào được ghi (bạn đã nhảy nhanh qua chặng).";
         }
 
-        private void Open(string title, string body)
+        private void Open(string title, string body, bool intro = false)
         {
             ClearChildren(_contentArea, keepName: null);
             _root.SetActive(true);
+            _setModalActive(true);
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
+            ChalkboardStyle.SetRect(_card, new Vector2(.16f, .11f), new Vector2(.84f, .89f));
+            ChalkboardStyle.SetRect(_contentArea, new Vector2(.04f, .05f), new Vector2(.96f, .64f));
+            _body.alignment = TextAlignmentOptions.TopLeft;
+            _title.fontSize = intro ? 25 : 21;
+            _body.fontSize = intro ? 20 : 15.5f;
+            ChalkboardStyle.SetRect(_title.rectTransform, new Vector2(.05f, intro ? .79f : .86f), new Vector2(.95f, .95f));
+            ChalkboardStyle.SetRect(_body.rectTransform, intro ? new Vector2(.07f, .21f) : new Vector2(.06f, .66f),
+                intro ? new Vector2(.93f, .75f) : new Vector2(.94f, .84f));
             _title.text = title;
             _body.text = body;
         }
 
-        private void AddButton(string label, Color bg, Vector2 min, Vector2 max, Action onClick)
+        private void AddButton(string label, Color bg, Vector2 min, Vector2 max, Action onClick, float fontSize = 15)
         {
-            Button btn = _style.CreateButton("ModalBtn", _contentArea, label, bg, 15);
+            Button btn = _style.CreateButton("ModalBtn", _contentArea, label, bg, fontSize);
             ChalkboardStyle.SetRect(btn.GetComponent<RectTransform>(), min, max);
             btn.onClick.AddListener(() => onClick());
         }

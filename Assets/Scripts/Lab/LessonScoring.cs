@@ -25,56 +25,48 @@ namespace Bai25.Lab
             };
         }
 
-        public static SolutionEntry BuildSolutionForCell(LessonParams p, ReportCellId cellId, decimal value)
+        public static SolutionEntry BuildSolutionForCell(LessonParams p, LiveCircuitEvaluation eval)
         {
-            decimal r = p.LampResistanceOhms;
-            switch (cellId)
+            string u = LessonFormat.Volts(eval.Board.BatteryVolts);
+            string lamp = LessonFormat.Ohms(p.LampResistanceOhms);
+            string series = LessonFormat.Ohms(eval.Board.RheostatOhms);
+            string total = $"({lamp} + {series})";
+            decimal value = eval.RecordValue;
+            switch (eval.TargetCell)
             {
                 case ReportCellId.I_B0_Pos1:
                 case ReportCellId.I_B1_Pos1:
                 case ReportCellId.I_B2_Pos1:
-                {
-                    int b = cellId == ReportCellId.I_B0_Pos1 ? 0 : (cellId == ReportCellId.I_B1_Pos1 ? 1 : 2);
-                    decimal u = p.BatteryVolts[b];
-                    return new SolutionEntry(
-                        $"Bảng 25.1 – Vị trí (1), Pin {LessonFormat.Volts(u)} V",
-                        $"cường độ dòng điện qua đèn khi dùng pin {LessonFormat.Volts(u)} V, ampe kế ở vị trí (1).",
-                        $"I = U / R = {LessonFormat.Volts(u)} / {LessonFormat.Ohms(r)} ≈ {LessonFormat.Amps(value)} A.",
-                        "Số chỉ ampe kế khớp với tính toán; pin càng lớn thì dòng điện càng mạnh.");
-                }
                 case ReportCellId.I_B0_Pos2:
                 case ReportCellId.I_B1_Pos2:
                 case ReportCellId.I_B2_Pos2:
                 {
-                    int b = cellId == ReportCellId.I_B0_Pos2 ? 0 : (cellId == ReportCellId.I_B1_Pos2 ? 1 : 2);
-                    decimal u = p.BatteryVolts[b];
+                    int position = eval.Board.AmmeterAtPos1 ? 1 : 2;
                     return new SolutionEntry(
-                        $"Bảng 25.1 – Vị trí (2), Pin {LessonFormat.Volts(u)} V",
-                        $"cùng pin {LessonFormat.Volts(u)} V ở vị trí (2) sau đèn.",
-                        $"I tại (2) = I tại (1) = {LessonFormat.Volts(u)} / {LessonFormat.Ohms(r)} ≈ {LessonFormat.Amps(value)} A.",
-                        "Trong mạch nối tiếp, cường độ dòng điện như nhau tại mọi điểm.");
+                        $"Bảng 25.1 – Vị trí ({position}), Pin {u} V",
+                        $"dòng điện tại A({position}) với đèn {lamp} Ω và biến trở {series} Ω.",
+                        $"I = U / (R đèn + R biến trở) = {u} / {total} ≈ {LessonFormat.Amps(value)} A.",
+                        "Trong cùng một mạch nối tiếp, cường độ dòng điện như nhau tại mọi điểm.");
                 }
                 case ReportCellId.U_A_Source:
                 case ReportCellId.U_B_Source:
                 {
-                    int b = cellId == ReportCellId.U_A_Source ? p.VoltageBatteryIndexA : p.VoltageBatteryIndexB;
-                    decimal u = p.BatteryVolts[b];
                     return new SolutionEntry(
-                        $"Bảng 25.2 – U nguồn, Pin {LessonFormat.Volts(u)} V",
-                        $"hiệu điện thế hai cực nguồn pin {LessonFormat.Volts(u)} V.",
+                        $"Bảng 25.2 – U nguồn, Pin {u} V",
+                        $"hiệu điện thế hai cực nguồn pin {u} V.",
                         $"Vôn kế mắc song song hai cực pin chỉ {LessonFormat.Volts(value)} V.",
                         "Số chỉ bằng hiệu điện thế định mức ghi trên pin (kể cả khi K mở).");
                 }
                 case ReportCellId.U_A_Lamp:
                 case ReportCellId.U_B_Lamp:
                 {
-                    int b = cellId == ReportCellId.U_A_Lamp ? p.VoltageBatteryIndexA : p.VoltageBatteryIndexB;
-                    decimal u = p.BatteryVolts[b];
                     return new SolutionEntry(
-                        $"Bảng 25.2 – U đèn, Pin {LessonFormat.Volts(u)} V",
-                        $"hiệu điện thế hai đầu bóng đèn khi đóng K với pin {LessonFormat.Volts(u)} V.",
-                        $"U đèn = {LessonFormat.Volts(value)} V (bằng U nguồn = {LessonFormat.Volts(u)} V).",
-                        "Trong mạch chỉ có một bóng đèn tiêu thụ điện, U hai đầu đèn bằng U nguồn.");
+                        $"Bảng 25.2 – U đèn, Pin {u} V",
+                        $"hiệu điện thế hai đầu bóng đèn khi đóng K với pin {u} V.",
+                        $"U đèn = {u} × {lamp} / {total} ≈ {LessonFormat.Volts(value)} V.",
+                        eval.Board.RheostatOhms == 0m
+                            ? "Biến trở ở 0 Ω nên hiệu điện thế hai đầu đèn bằng hiệu điện thế nguồn."
+                            : "Hiệu điện thế nguồn bằng tổng hiệu điện thế hai đầu đèn và hai đầu biến trở.");
                 }
                 default:
                     return new SolutionEntry("Số đo", "đại lượng mạch điện", $"Giá trị = {value}", "Hoàn tất phép đo.");
