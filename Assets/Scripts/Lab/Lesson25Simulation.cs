@@ -51,6 +51,7 @@ namespace Bai25.Lab
     public sealed class Lesson25Simulation
     {
         private readonly Dictionary<ReportCellId, decimal> _recordedValues = new Dictionary<ReportCellId, decimal>();
+        private readonly Dictionary<ReportCellId, BoardSnapshot> _currentConditions = new Dictionary<ReportCellId, BoardSnapshot>();
         private readonly Dictionary<ReportCellId, SolutionEntry> _cellSolutions = new Dictionary<ReportCellId, SolutionEntry>();
         private readonly List<FaultCircuitPreset> _faultPresets = new List<FaultCircuitPreset>();
         private readonly List<QuizQuestion> _quizQuestions = new List<QuizQuestion>();
@@ -148,6 +149,8 @@ namespace Bai25.Lab
             return true;
         }
 
+#if UNITY_EDITOR
+        // Test setup only. Players progress through measurements, repairs and quiz answers.
         public void SkipToNextStage(float currentTimeSeconds = 0f)
         {
             switch (Stage)
@@ -163,6 +166,8 @@ namespace Bai25.Lab
 
             StageChanged?.Invoke();
         }
+
+#endif
 
         public LiveCircuitEvaluation EvaluateBoard(BoardSnapshot s)
         {
@@ -215,6 +220,8 @@ namespace Bai25.Lab
             if (!eval.CanRecord || eval.TargetCell == ReportCellId.None) return false;
 
             _recordedValues[eval.TargetCell] = eval.RecordValue;
+            if (eval.TargetCell <= ReportCellId.I_B2_Pos2)
+                _currentConditions[eval.TargetCell] = eval.Board;
             SolutionEntry built = LessonScoring.BuildSolutionForCell(Params, eval);
             _cellSolutions[eval.TargetCell] = built;
             solution = built;
@@ -280,7 +287,7 @@ namespace Bai25.Lab
         public bool IsCurrentFaultFixed(BoardSnapshot s, LiveCircuitEvaluation eval)
         {
             FaultCircuitPreset preset = GetCurrentFaultPreset();
-            if (Stage != LessonStage.Stage3FaultFinding || preset == null ||
+            if (Stage != LessonStage.Stage3FaultFinding || !IsCurrentFaultDiagnosed || preset == null ||
                 !eval.IsMainSeriesClosed || eval.LampBrightness <= 0.001f ||
                 eval.AmmeterReversed || eval.VoltmeterReversed ||
                 eval.IsAmmeterOverScale || eval.IsVoltmeterOverScale) return false;
@@ -296,7 +303,7 @@ namespace Bai25.Lab
             if (preset == null || !IsCurrentFaultFixed(s, eval)) return false;
 
             FaultFixedCount++;
-            solution = preset.FixedSolution;
+            solution = preset.BuildSolution(eval);
             AdvanceFaultOrQuiz();
             return true;
         }
@@ -309,14 +316,14 @@ namespace Bai25.Lab
         public bool AnswerFaultDiagnosis(int optionIndex, out bool isCorrect)
         {
             FaultCircuitPreset preset = GetCurrentFaultPreset();
-            if (preset == null || preset.DiagnosisOptions == null || optionIndex < 0 || optionIndex >= preset.DiagnosisOptions.Length)
+            if (Stage != LessonStage.Stage3FaultFinding || preset == null || preset.DiagnosisOptions == null || optionIndex < 0 || optionIndex >= preset.DiagnosisOptions.Length)
             {
                 isCorrect = false;
                 return false;
             }
 
             isCorrect = optionIndex == preset.CorrectDiagnosisIndex;
-            if (isCorrect) IsCurrentFaultDiagnosed = true;
+            IsCurrentFaultDiagnosed = isCorrect;
             return true;
         }
 
@@ -373,6 +380,7 @@ namespace Bai25.Lab
         {
             LatestEvaluation = default;
             _recordedValues.Clear();
+            _currentConditions.Clear();
             _cellSolutions.Clear();
             _quizAnswers.Clear();
             CurrentFaultIndex = 0;
@@ -494,6 +502,18 @@ namespace Bai25.Lab
             {
                 SetIneligible(ref eval, MeasurementEligibilityReason.WrongBatteryForStage1,
                     "Hãy chọn đúng 1 trong 3 mức pin của bài thực hành.");
+                return;
+            }
+
+            // Compare both ammeter positions at the same supply and resistance,
+            // even if two different conditions round to the same displayed reading.
+            var other = ResolveCurrentCell(s.BatteryIndex, !s.AmmeterAtPos1);
+            if (_currentConditions.TryGetValue(other, out BoardSnapshot previous) &&
+                (previous.BatteryVolts != s.BatteryVolts || previous.RheostatOhms != s.RheostatOhms))
+            {
+                SetIneligible(ref eval, MeasurementEligibilityReason.DifferentConditions,
+                    $"Để so sánh với A({(s.AmmeterAtPos1 ? 2 : 1)}), đặt pin về {LessonFormat.Volts(previous.BatteryVolts)} V " +
+                    $"và biến trở về {LessonFormat.Ohms(previous.RheostatOhms)} Ω.");
                 return;
             }
 

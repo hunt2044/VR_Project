@@ -47,7 +47,8 @@ namespace Bai25.Lab
         OverScale = 6,
         WrongBatteryForStage1 = 7,
         VoltageBatteryNotSelected = 8,
-        ReversedPolarity = 9
+        ReversedPolarity = 9,
+        DifferentConditions = 10
     }
 
     [Serializable]
@@ -205,7 +206,7 @@ namespace Bai25.Lab
         public string HintLevel3Action;
         public string[] DiagnosisOptions;
         public int CorrectDiagnosisIndex;
-        public SolutionEntry FixedSolution;
+        public Func<LiveCircuitEvaluation, SolutionEntry> BuildSolution;
     }
 
     public sealed class QuizQuestion

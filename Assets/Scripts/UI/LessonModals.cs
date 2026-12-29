@@ -49,6 +49,7 @@ namespace Bai25.UI
             _root.SetActive(false);
         }
 
+        public Transform Root => _root.transform;
         public bool IsOpen => _root.activeSelf;
 
         public void Hide()
@@ -102,7 +103,7 @@ namespace Bai25.UI
                 "<b>WASD</b>  Di chuyển     <b>Chuột</b>  Nhìn quanh     <b>Tab</b>  Bật/tắt con trỏ\n" +
                 "<b>E</b>  Tương tác     <b>R</b>  Xoay cực     <b>P</b>  Mở phiếu kết quả\n\n" +
                 "Giữ chuột trái để kéo và thả dụng cụ. Ngắm vào biến trở rồi kéo ngang để chỉnh điện trở.\n" +
-                "<b>N</b>  Chuyển sang chặng tiếp theo", intro: true);
+                "Giữ nguyên điện áp và biến trở khi so sánh A(1) với A(2).", intro: true);
             AddButton("Bắt đầu tiết học", ChalkboardStyle.AccentGreen, new Vector2(0.32f, 0.06f),
                 new Vector2(0.68f, 0.24f), _sim.StartClass, 21);
         }

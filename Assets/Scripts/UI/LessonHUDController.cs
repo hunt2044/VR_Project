@@ -45,7 +45,7 @@ namespace Bai25.UI
             _interactor = interactor;
             _sim = bench != null ? bench.Lesson : new Lesson25Simulation();
             _player = player;
-            if (player != null && player.CameraTransform != null)
+            if (player != null && player.enabled && player.CameraTransform != null)
                 _viewCamera = player.CameraTransform.GetComponent<Camera>();
             if (bench != null && bench.LampBulbTransform != null)
                 _lampMeshes = bench.LampBulbTransform.parent.GetComponentsInChildren<MeshRenderer>();
@@ -112,12 +112,10 @@ namespace Bai25.UI
             if (keyboard == null) return;
             bool report = keyboard.pKey.wasPressedThisFrame;
             bool escape = keyboard.escapeKey.wasPressedThisFrame;
-            bool skip = keyboard.nKey.wasPressedThisFrame;
             bool hide = keyboard.hKey.wasPressedThisFrame;
 #else
             bool report = Input.GetKeyDown(KeyCode.P);
             bool escape = Input.GetKeyDown(KeyCode.Escape);
-            bool skip = Input.GetKeyDown(KeyCode.N);
             bool hide = Input.GetKeyDown(KeyCode.H);
 #endif
             if (_sheet.IsOpen)
@@ -126,7 +124,6 @@ namespace Bai25.UI
                 return;
             }
             if (report) OpenReport();
-            else if (skip) _sim.SkipToNextStage(Time.unscaledTime);
             else if (hide && _sim.Stage == LessonStage.Stage3FaultFinding)
                 _faultPanel.SetActive(!_faultPanel.activeSelf);
         }
@@ -172,7 +169,10 @@ namespace Bai25.UI
             return LeftPanel;
         }
 
-        private void OpenReport()
+        internal LessonReportSheet Report => _sheet;
+        internal Transform ActiveDialog => _sheet.IsOpen ? _sheet.Root : _modals.IsOpen ? _modals.Root : null;
+
+        internal void OpenReport()
         {
             if (!CanViewReport || _sheet.IsOpen || _modals.IsOpen ||
                 (_interactor != null && _interactor.IsHandlingDevice)) return;
@@ -378,7 +378,7 @@ namespace Bai25.UI
         {
             if (_diagnosisFeedback != null)
             {
-                _diagnosisFeedback.text = "Theo em lỗi là gì?";
+                _diagnosisFeedback.text = "Chọn đúng nguyên nhân trước khi xác nhận.";
                 _diagnosisFeedback.color = ChalkboardStyle.ChalkWarn;
             }
 
@@ -400,6 +400,7 @@ namespace Bai25.UI
                         _diagnosisFeedback.text = ok
                             ? "[Đúng] Hãy sửa mạch rồi xác nhận."
                             : "[Chưa đúng] Xem lại đèn và kim nhé.";
+                        _bench.RefreshCircuit();
                         _diagnosisFeedback.color = ok ? ChalkboardStyle.ChalkGreen : ChalkboardStyle.ChalkError;
                     }
                 });
@@ -477,7 +478,7 @@ namespace Bai25.UI
             var diagnosisRow = new GameObject("FaultDiagnosisRow");
             diagnosisRow.transform.SetParent(parent, false);
             ChalkboardStyle.SetRect(diagnosisRow.AddComponent<RectTransform>(), new Vector2(0.05f, 0.04f), new Vector2(0.95f, 0.265f));
-            _diagnosisFeedback = _style.CreateText("DiagPrompt", diagnosisRow.transform, "Theo em lỗi là gì?", 11, ChalkboardStyle.ChalkWarn, TextAlignmentOptions.Left);
+            _diagnosisFeedback = _style.CreateText("DiagPrompt", diagnosisRow.transform, "Chọn đúng nguyên nhân trước khi xác nhận.", 11, ChalkboardStyle.ChalkWarn, TextAlignmentOptions.Left);
             ChalkboardStyle.SetRect(_diagnosisFeedback.rectTransform, new Vector2(0f, 0.56f), new Vector2(1f, 1f));
             for (int i = 0; i < 3; i++)
             {

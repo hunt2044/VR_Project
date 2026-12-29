@@ -21,6 +21,8 @@ namespace Bai25.UI
         public readonly TMP_Text Feedback;
         public readonly TMP_InputField Reading;
         public readonly LessonReportTables Tables;
+        public Transform Root => _overlay.transform;
+        public RectTransform PaperRect { get; }
         public bool IsOpen => _overlay.activeSelf;
 
         public LessonReportSheet(ChalkboardStyle style, Transform parent, Action close, Action record,
@@ -29,6 +31,7 @@ namespace Bai25.UI
             _style = style;
             _overlay = Box(parent, "ReportOverlay", new Color(0.02f, 0.06f, 0.09f, 0.70f), 0, 0, 1, 1);
             var paper = Box(_overlay.transform, "ReportSheet", Paper, .10f, .065f, .90f, .935f).transform;
+            PaperRect = (RectTransform)paper;
             Box(paper, "Header", Ink, 0, .865f, 1, 1);
             Label(paper, "PHIẾU KẾT QUẢ   /   BÀI 25", 24, Color.white, .035f, .865f, .57f, 1, true);
             _progress = Label(paper, "", 17, ChalkboardStyle.ChalkGold, .61f, .865f, .81f, 1, true);

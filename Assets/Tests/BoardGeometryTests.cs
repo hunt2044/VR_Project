@@ -182,5 +182,42 @@ namespace Bai25.Tests
             Assert.AreEqual(-0.5f, point.y, 0.0001f);
             Assert.AreEqual(0, point.z, 0.0001f);
         }
+
+        [Test]
+        public void QuestScene_UsesSharedBenchAndDedicatedControls()
+        {
+            var vr = EditorSceneManager.OpenPreviewScene("Assets/Scenes/LabLesson25_VR.unity");
+            try
+            {
+                var roots = vr.GetRootGameObjects();
+                T Single<T>() where T : Component =>
+                    roots.SelectMany(root => root.GetComponentsInChildren<T>(true)).Single();
+
+                Assert.IsTrue(Single<AudioListener>().CompareTag("MainCamera"));
+                Assert.IsFalse(Single<PlayerInteractor>().enabled);
+                Assert.IsFalse(Single<Bai25.Player.FirstPersonController>().enabled);
+                Assert.IsTrue(Single<Bai25.VR.QuestVRRig>().enabled);
+                Assert.IsTrue(Single<Bai25.VR.QuestHandRayInteractor>().enabled);
+                Assert.IsTrue(Single<Bai25.VR.QuestWorldHudAdapter>().enabled);
+                var bench = Single<LabBenchController>();
+                Assert.IsNotNull(bench.transform.Find("LabNotebook").GetComponent<Collider>());
+                Assert.IsNotNull(bench.FirstAmmeterSlotTransform);
+                Assert.IsNotNull(bench.SecondAmmeterSlotTransform);
+                Assert.IsNotNull(Single<Bai25.VR.VRWallClock>());
+                Assert.IsTrue(roots.Any(r => r.GetComponentInChildren<Bai25.VR.VRInteractiveBook>(true) != null));
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(vr);
+            }
+        }
+
+        [Test]
+        public void QuestDrag_MapsTravelToResistanceAndClampsEnds()
+        {
+            Assert.AreEqual(24m, Bai25.VR.QuestHandRayInteractor.ResistanceAfterDrag(0m, .09f));
+            Assert.AreEqual(48m, Bai25.VR.QuestHandRayInteractor.ResistanceAfterDrag(24m, .18f));
+            Assert.AreEqual(0m, Bai25.VR.QuestHandRayInteractor.ResistanceAfterDrag(24m, -.18f));
+        }
     }
 }
