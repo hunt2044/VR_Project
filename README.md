@@ -4,6 +4,8 @@
 
 Trong phòng học 3D, em lắp mạch điện, đọc đồng hồ, ghi 10 số đo, sửa bốn mạch bị lỗi và trả lời ba câu trắc nghiệm. **WebGL và Meta Quest dùng chung [LabLesson25.unity](Assets/Scenes/LabLesson25.unity)**, cùng cách tính số đo, ghi phiếu và chấm điểm. Cả hai đều vào thẳng màn hình **Cấu hình tham số thí nghiệm**.
 
+[Tải bản phát hành](https://github.com/hunt2044/VR_Project/releases/latest) để lấy bản WebGL, APK cho Meta Quest hoặc mã nguồn Unity đã có đủ tài nguyên.
+
 ## Chọn cách chơi
 
 | Muốn thử | Cách mở |
@@ -27,9 +29,11 @@ Trong phòng học 3D, em lắp mạch điện, đọc đồng hồ, ghi 10 số
 | Kéo con chạy biến trở hoặc viết phấn | Giữ chuột trái rồi kéo | Giữ chuột trái rồi kéo | Giữ Trigger rồi kéo |
 | Xem hướng dẫn khi ngắm bảng đen | E | E | A |
 | Mở phiếu kết quả | P hoặc nhấp tờ phiếu | Tab rồi chọn phiếu | Menu bên trái rồi chọn phiếu |
+| Bật hoặc tắt nhạc nền | Phím B | Phím B hoặc Tab rồi chọn **Nhạc nền** | Menu bên trái rồi chọn **Nhạc nền** |
 
 - **Trên Web**, nhấp vào vùng 3D để khóa chuột. Nhấn Esc để thả chuột. H ẩn hoặc hiện bảng tìm lỗi. F3 bật thống kê, F4 đổi giữa Web Low và Web High.
-- **Trong giả lập**, nhấn 1 hoặc 2 để chọn tay trái hoặc phải. Rê chuột để xoay tay, giữ chuột phải để di chuyển tay và lăn bánh xe để chỉnh khoảng cách. Dùng H để đưa bảng lại gần và L để khóa hoặc thả chuột. Phím M bật hoặc tắt âm thanh trên cả Web và giả lập.
+- **Trong giả lập**, nhấn 1 hoặc 2 để chọn tay trái hoặc phải. Rê chuột để xoay tay, giữ chuột phải để di chuyển tay và lăn bánh xe để chỉnh khoảng cách. Dùng H để đưa bảng lại gần và L để khóa hoặc thả chuột.
+- **Âm thanh** gồm tiếng bước chân, tiếng phấn, tiếng lau bảng và tiếng đồng hồ khi đứng gần. Trên Web và giả lập, nhấn M để tắt hoặc bật cả nhạc nền và hiệu ứng. Nút B trên tay cầm Quest vẫn dùng để đảo cực đồng hồ đo.
 - **Trong lớp học**, em có thể đọc và cầm sách, bật đèn, chỉnh quạt, kéo rèm, viết và lau bảng trong lúc làm bài. Đóng hộp thoại trước khi tương tác với đồ vật. Tờ phiếu cạnh mạch và tờ phiếu trên bàn giáo viên đều mở cùng một bảng kết quả.
 
 ## Làm bài thực hành
@@ -66,7 +70,7 @@ Use Unity **6000.6.7f1** as pinned in [ProjectVersion.txt](ProjectSettings/Proje
 
 ```sh
 git lfs install
-git clone --branch codex/lesson25-webgl-quest https://github.com/hunt2044/VR_Project.git
+git clone --branch main https://github.com/hunt2044/VR_Project.git
 cd VR_Project
 git lfs pull
 ```
@@ -98,7 +102,7 @@ Launch the installed app from the headset's app library. The Editor preview work
 
 Run **Window → General → Test Runner → EditMode → Bai25.Tests**. The [project tests](Assets/Tests/) cover the circuit, board geometry, panel placement and a complete XR Device Simulator run. [DeviceSimulatorTests](Assets/Tests/DeviceSimulatorTests.cs) uses Input System events to operate the simulated controllers. Disconnect any active headset before running this fixture. A real headset takes priority.
 
-These checks used isolated copies with Unity **6000.6.4f1** on 29 December 2026.
+The following results are from the 29 December 2026 submission build (`de0583e`) tested in isolated copies with Unity **6000.6.4f1**. See the [release notes](https://github.com/hunt2044/VR_Project/releases/latest) for checks on the latest build.
 
 | Target | Observed result |
 | --- | --- |
