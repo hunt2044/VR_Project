@@ -4,6 +4,10 @@
 
 Trong phòng học 3D, em lắp mạch điện, đọc đồng hồ, ghi 10 số đo, sửa bốn mạch bị lỗi và trả lời ba câu trắc nghiệm. **WebGL và Meta Quest dùng chung [LabLesson25.unity](Assets/Scenes/LabLesson25.unity)**, cùng cách tính số đo, ghi phiếu và chấm điểm. Cả hai đều vào thẳng màn hình **Cấu hình tham số thí nghiệm**.
 
+[![Chơi trực tuyến](https://img.shields.io/badge/%E2%96%B6_Ch%C6%A1i_tr%E1%BB%B1c_tuy%E1%BA%BFn-006D65?style=for-the-badge)](https://hunt2044.github.io/VR_Project/)
+
+Mở trên máy tính, dùng chuột và bàn phím rồi chọn **Bắt đầu thí nghiệm**. Lần đầu tải khoảng 40 MB.
+
 [Tải bản phát hành](https://github.com/hunt2044/VR_Project/releases/latest) để lấy bản WebGL, APK cho Meta Quest hoặc mã nguồn Unity đã có đủ tài nguyên.
 
 ## Chọn cách chơi
