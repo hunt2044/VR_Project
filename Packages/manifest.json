@@ -1,7 +1,6 @@
 {
   "dependencies": {
     "com.unity.ai.assistant": "2.23.0-pre.1",
-    "com.unity.ai.inference": "2.6.1",
     "com.unity.ai.navigation": "2.0.16",
     "com.unity.collab-proxy": "2.13.6",
     "com.unity.ide.rider": "3.1.0",
@@ -14,6 +13,10 @@
     "com.unity.toolchain.linux-x86_64-linux": "1.1.1",
     "com.unity.ugui": "2.6.0",
     "com.unity.visualscripting": "1.9.12",
+    "com.unity.xr.interaction.toolkit": "3.6.1",
+    "com.unity.xr.management": "4.7.0",
+    "com.unity.xr.meta-openxr": "2.6.1",
+    "com.unity.xr.openxr": "1.18.0",
     "com.unity.modules.accessibility": "1.0.0",
     "com.unity.modules.adaptiveperformance": "1.0.0",
     "com.unity.modules.ai": "1.0.0",

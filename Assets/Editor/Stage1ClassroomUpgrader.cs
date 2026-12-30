@@ -39,6 +39,13 @@ namespace Bai25.Editor
         [MenuItem("Tools/Apply Stage 1 Classroom Graphics")]
         public static void ApplyStage1()
         {
+            Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            if (GameObject.Find("VR_UpgradedClassroom") != null)
+            {
+                Debug.Log("The shared classroom already includes upgraded graphics.");
+                return;
+            }
+
             EnsureFolders();
 
             // 1. Sinh bộ texture procedural (<= 512x512, bật nén & mipmap)
@@ -51,7 +58,6 @@ namespace Bai25.Editor
             Texture2D texPoster2 = CreatePoster252("Tex_Poster_25_2", 512);
             Texture2D texClock = CreateClockFace("Tex_ClockFace", 256);
 
-            Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
 
             // 2. Cập nhật vật liệu phòng học theo bảng màu thống nhất

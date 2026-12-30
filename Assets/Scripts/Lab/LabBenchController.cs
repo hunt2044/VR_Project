@@ -42,6 +42,10 @@ namespace Bai25.Lab
 
         public Lesson25Simulation Lesson { get; private set; }
         public event System.Action<LiveCircuitEvaluation> EvaluationUpdated;
+        public event System.Action SourceVoltageChanged;
+
+        public decimal GetSourceVoltage(int index) =>
+            index < _batteries.Count ? (decimal)_batteries[index].Voltage : Lesson.Params.BatteryVolts[index];
 
         public decimal RheostatOhms { get; private set; }
         public CircuitMath.Reading Reading { get; private set; }
@@ -55,6 +59,7 @@ namespace Bai25.Lab
 
         // Visual-only read-only accessors for LabVisualEffects (Stage 2)
         public Transform LampBulbTransform => lampBulbRenderer != null ? lampBulbRenderer.transform : null;
+        public Vector3 LooseLampPosition => transform.TransformPoint(0.82f, 0.90f, -0.29f);
         public Transform BatterySlotTransform => batterySlotPoint;
         public Transform FirstAmmeterSlotTransform => ammeterSlotPoint;
         public Transform SecondAmmeterSlotTransform => secondAmmeterSlotPoint;
@@ -99,6 +104,8 @@ namespace Bai25.Lab
         private void Awake()
         {
             Lesson = new Lesson25Simulation();
+            Lesson.ProgressReset += ResetBench;
+            Lesson.ParamsChanged += ApplyConfiguredParameters;
             EnsureExtraSlots();
             _slots = new[]
             {
@@ -111,7 +118,7 @@ namespace Bai25.Lab
             };
         }
 
-        private void EnsureExtraSlots()
+        public void EnsureExtraSlots()
         {
             Transform board = batterySlotPoint != null ? batterySlotPoint.parent : null;
             if (board != null && voltmeterSourceSlotPoint == null)
@@ -123,11 +130,19 @@ namespace Bai25.Lab
                 }
                 else
                 {
-                    var go = new GameObject("Slot_Voltmeter_Source");
-                    go.transform.SetParent(board, false);
-                    go.transform.localPosition = batterySlotPoint.localPosition + new Vector3(0f, 0.004f, -0.14f);
-                    go.transform.localRotation = voltmeterSlotPoint != null ? voltmeterSlotPoint.localRotation : Quaternion.identity;
-                    voltmeterSourceSlotPoint = go.transform;
+                    // Keep both voltmeter positions on the front row, clear of A(2).
+                    Vector3 offset = Vector3.right *
+                        (secondAmmeterSlotPoint.localPosition.x - voltmeterSlotPoint.localPosition.x);
+                    voltmeterSourceSlotPoint = Instantiate(voltmeterSlotPoint, board);
+                    voltmeterSourceSlotPoint.name = "Slot_Voltmeter_Source";
+                    voltmeterSourceSlotPoint.localPosition += offset;
+                    foreach (string suffix in new[] { "_Plate", "_Positive", "_Negative", "_Label" })
+                    {
+                        var part = Instantiate(board.Find(voltmeterSlotPoint.name + suffix), board);
+                        part.name = voltmeterSourceSlotPoint.name + suffix;
+                        part.localPosition += offset;
+                        if (suffix == "_Label") part.GetComponent<TMPro.TMP_Text>().text = "V • NGUỒN";
+                    }
                 }
             }
 
@@ -149,7 +164,7 @@ namespace Bai25.Lab
         {
             _board = new AdjustableBoard(batterySlotPoint, switchLever.parent, lampBulbRenderer.transform.parent);
             CacheSceneDevices();
-            RefreshCircuit();
+            ApplyConfiguredParameters();
         }
 
         private void CacheSceneDevices()
@@ -172,6 +187,8 @@ namespace Bai25.Lab
                 {
                     _lampInteractable = inter;
                     _lampInteractable.Configure(LabDeviceKind.Lamp, "Bóng đèn", true);
+                    // The lamp starts installed. A detached lamp must return to the tabletop.
+                    _lampInteractable.SetHomePose(LooseLampPosition, transform.rotation);
                     if (lampSlotPoint != null && !_installed.ContainsKey(lampSlotPoint))
                     {
                         _installed[lampSlotPoint] = _lampInteractable;
@@ -180,6 +197,10 @@ namespace Bai25.Lab
             }
         }
 
+        private void ApplyConfiguredParameters() => ApplyLessonParameters(Lesson.Params);
+
+        private void ResetBench() => ApplyFaultPreset(new FaultCircuitPreset { HasLamp = true });
+
         public void ApplyLessonParameters(LessonParams p)
         {
             if (p == null) return;
@@ -187,8 +208,6 @@ namespace Bai25.Lab
             {
                 _batteries[i].Configure((float)p.BatteryVolts[i]);
                 _board?.UpdateSource(_batteries[i]);
-                var inter = _batteries[i].GetComponent<InteractableObject>();
-                if (inter != null) inter.RefreshPrompt();
             }
 
             if (ammeter != null) ammeter.SetMaxScale((float)p.AmmeterMaxAmps);
@@ -203,6 +222,8 @@ namespace Bai25.Lab
             _isSwitchClosed = false;
             _installed.Clear();
             _activeBattery = null;
+            RheostatOhms = 0m;
+            ApplyConfiguredParameters();
 
             for (int i = 0; i < _batteries.Count; i++)
             {
@@ -231,9 +252,7 @@ namespace Bai25.Lab
                 }
                 else
                 {
-                    _lampInteractable.transform.SetPositionAndRotation(
-                        _lampInteractable.HomePosition + new Vector3(0.28f, 0f, -0.22f),
-                        _lampInteractable.HomeRotation);
+                    _lampInteractable.ReturnHome();
                 }
             }
 
@@ -269,11 +288,17 @@ namespace Bai25.Lab
             }
 
             _isSwitchClosed = preset.SwitchClosed;
+            if (switchLever != null) switchLever.localRotation = _isSwitchClosed ? Quaternion.identity : SwitchOpenRotation;
             RefreshCircuit();
         }
 
         private void OnDestroy()
         {
+            if (Lesson != null)
+            {
+                Lesson.ProgressReset -= ResetBench;
+                Lesson.ParamsChanged -= ApplyConfiguredParameters;
+            }
             _board?.Dispose();
             if (_lampRuntimeMaterial != null) Destroy(_lampRuntimeMaterial);
         }
@@ -286,8 +311,10 @@ namespace Bai25.Lab
 
         public void SetSourceVoltage(BatteryItem source, decimal volts)
         {
-            source.Configure((float)CircuitMath.RoundSetting(volts, CircuitMath.VoltmeterMaxScaleVolts));
+            if (source == null || !_batteries.Contains(source)) return;
+            source.Configure((float)CircuitMath.RoundSetting(volts, LessonParams.MaxBatteryVolts));
             _board?.UpdateSource(source);
+            SourceVoltageChanged?.Invoke();
             RefreshCircuit();
         }
 
@@ -379,9 +406,7 @@ namespace Bai25.Lab
             }
 
             // Chặn lắp ngược cực ở các chặng đo bình thường (Chặng 3 cho phép để sửa lỗi)
-            if ((device.DeviceKind == LabDeviceKind.Ammeter || device.DeviceKind == LabDeviceKind.Voltmeter) &&
-                device.IsReversedPolarity &&
-                (Lesson == null || Lesson.Stage != LessonStage.Stage3FaultFinding))
+            if (IsPolarityBlocked(device))
             {
                 string devName = device.DeviceKind == LabDeviceKind.Ammeter ? "ampe kế" : "vôn kế";
                 feedback = $"Sai chiều: chốt (+) của {devName} phải hướng về phía cực (+) của pin. Bấm [R] để xoay lại.";
@@ -439,7 +464,11 @@ namespace Bai25.Lab
             RefreshCircuit();
         }
 
-        private bool IsOccupied(Transform slot)
+        internal bool IsPolarityBlocked(InteractableObject device) =>
+            (device.DeviceKind == LabDeviceKind.Ammeter || device.DeviceKind == LabDeviceKind.Voltmeter) &&
+            device.IsReversedPolarity && (Lesson == null || Lesson.Stage != LessonStage.Stage3FaultFinding);
+
+        internal bool IsOccupied(Transform slot)
         {
             return slot != null && _installed.ContainsKey(slot);
         }

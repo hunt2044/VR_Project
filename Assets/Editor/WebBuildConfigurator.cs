@@ -1,7 +1,9 @@
 using System;
+using System.IO;
 using System.Reflection;
 using UnityEditor;
 using UnityEditor.Build;
+using UnityEditor.Callbacks;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -14,9 +16,25 @@ namespace Bai25.Editor
     /// </summary>
     public static class WebBuildConfigurator
     {
-        private const string ScenePath = "Assets/Scenes/LabLesson25.unity";
+        private const string ScenePath = SceneBuilder.ScenePath;
         private const string WebLowRpPath = "Assets/Settings/Mobile_RPAsset.asset";
         private const string WebHighRpPath = "Assets/Settings/PC_RPAsset.asset";
+
+        // Keep Unity's stock template and opt in before createUnityInstance runs.
+        [PostProcessBuild(100)]
+        public static void EnableWebStorageSync(BuildTarget target, string outputPath)
+        {
+            if (target != BuildTarget.WebGL || PlayerSettings.WebGL.template != "APPLICATION:Default") return;
+
+            string path = Path.Combine(outputPath, "index.html");
+            string html = File.ReadAllText(path);
+            const string setting = "config.autoSyncPersistentDataPath = true;";
+            const string placeholder = "// " + setting;
+            if (html.Contains(placeholder))
+                File.WriteAllText(path, html.Replace(placeholder, setting));
+            else if (!html.Contains(setting))
+                Debug.LogWarning("[WebBuildConfigurator] Check the WebGL template for autoSyncPersistentDataPath.");
+        }
 
         [MenuItem("Tools/Configure WebGL Build Profile")]
         public static void ConfigureWebBuildProfile()
@@ -149,6 +167,8 @@ namespace Bai25.Editor
             SetProp(so, "m_SoftShadowQuality", softQuality);
             SetProp(so, "m_AdditionalLightShadowsSupported", additionalShadows ? 1 : 0);
             SetProp(so, "m_AdditionalLightsShadowmapResolution", 1024);
+            // WebGL 2 does not guarantee support for R16_UNorm render targets.
+            SetProp(so, "m_AdditionalLightsCookieFormat", (int)LightCookieFormat.ColorHigh);
             so.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(asset);
         }

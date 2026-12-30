@@ -3,6 +3,7 @@ using Bai25.Interaction;
 using Bai25.Lab;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Rendering.Universal;
 
 namespace Bai25.UI
 {
@@ -27,7 +28,7 @@ namespace Bai25.UI
             _detail = new GameObject("Instrument camera").AddComponent<Camera>();
             // Keep the world-space viewpoint independent of canvas scaling and browser resizing.
             _detail.enabled = false;
-            _detail.transform.SetParent(world.transform, false);
+            _detail.GetUniversalAdditionalCameraData().allowXRRendering = false;
             _detail.targetTexture = _model;
             _detail.orthographic = true;
             _detail.clearFlags = CameraClearFlags.SolidColor;
@@ -36,6 +37,9 @@ namespace Bai25.UI
             _detail.useOcclusionCulling = false;
             _detail.nearClipPlane = 0.01f;
             _detail.farClipPlane = 2;
+
+            // The XR camera must always render both eyes directly to the headset.
+            if (_background == null) return;
 
             // URP needs a camera resolving to the display to composite overlay canvases.
             // The other two cameras render into the background and model textures.
@@ -49,11 +53,14 @@ namespace Bai25.UI
 
         public void Show(InteractableObject device)
         {
-            // Bilinear upsampling gives a soft live backdrop without a full-screen blur shader.
-            _previous = _world.targetTexture;
-            _blur = RenderTexture.GetTemporary(Mathf.Max(1, Mathf.RoundToInt(_world.aspect * 76)), 76, 24);
-            _blur.filterMode = FilterMode.Bilinear;
-            _background.texture = _world.targetTexture = _blur;
+            if (_background != null)
+            {
+                // Bilinear upsampling gives a soft backdrop for the desktop overlay.
+                _previous = _world.targetTexture;
+                _blur = RenderTexture.GetTemporary(Mathf.Max(1, Mathf.RoundToInt(_world.aspect * 76)), 76, 24);
+                _blur.filterMode = FilterMode.Bilinear;
+                _background.texture = _world.targetTexture = _blur;
+            }
 
             Frame(device);
             _detail.enabled = true;

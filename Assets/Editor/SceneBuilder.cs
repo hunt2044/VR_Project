@@ -3,6 +3,7 @@ using Bai25.Interaction;
 using Bai25.Lab;
 using Bai25.Player;
 using Bai25.UI;
+using Bai25.VR;
 using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -15,14 +16,10 @@ using UnityEngine.UI;
 
 namespace Bai25.Editor
 {
-    /// <summary>
-    /// Dựng toàn bộ scene 3D "Phòng thực hành Bài 25" bằng code qua menu Tools/Build Lab Scene.
-    /// Tối ưu 60 FPS WebGL: Baked GI, Light Probes, Reflection Probe, Static Batching, GPU Instancing,
-    /// texture procedural rõ nét, và Post-processing nhẹ.
-    /// </summary>
+    // Generate a single classroom with a platform-specific input stack.
     public static class SceneBuilder
     {
-        private const string ScenePath = "Assets/Scenes/LabLesson25.unity";
+        internal const string ScenePath = "Assets/Scenes/LabLesson25.unity";
         private const string MaterialsDir = "Assets/Materials";
         private const string VolumeProfilePath = "Assets/Settings/LabVolumeProfile.asset";
 
@@ -38,7 +35,7 @@ namespace Bai25.Editor
             {
                 bool confirmed = EditorUtility.DisplayDialog(
                     "Dựng lại LabLesson25.unity?",
-                    "Thao tác này sẽ GHI ĐÈ toàn bộ LabLesson25.unity hiện tại (gồm bảng mạch nghiêng 16° và chi tiết phòng học Giai đoạn 1).\n\nBạn có chắc chắn muốn tiếp tục?",
+                    "Thao tác này sẽ GHI ĐÈ toàn bộ LabLesson25.unity hiện tại (phòng học chung cho Web và Quest).\n\nBạn có chắc chắn muốn tiếp tục?",
                     "Ghi đè và dựng lại",
                     "Hủy");
                 if (!confirmed)
@@ -54,26 +51,17 @@ namespace Bai25.Editor
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
 
             // Sinh texture procedural bằng code
-            Texture2D texFloor = ProceduralTextureFactory.CreateFloorTileTexture();
             Texture2D texWood = ProceduralTextureFactory.CreateTableWoodTexture();
-            Texture2D texAmmeterDial = ProceduralTextureFactory.CreateMeterDialTexture(
-                "Tex_AmmeterDial", new[] { "0", "0,1", "0,2", "0,3", "0,4", "0,5" }, "A", new Color(0.10f, 0.30f, 0.65f));
-            Texture2D texVoltmeterDial = ProceduralTextureFactory.CreateMeterDialTexture(
-                "Tex_VoltmeterDial", new[] { "0", "1", "2", "3", "4", "5", "6" }, "V", new Color(0.10f, 0.45f, 0.38f));
+            Texture2D texAmmeterDial = ProceduralTextureFactory.CreateMeterDialTexture("Tex_AmmeterDial", 0.5m, "A");
+            Texture2D texVoltmeterDial = ProceduralTextureFactory.CreateMeterDialTexture("Tex_VoltmeterDial", 6m, "V");
             Texture2D texBat1V5 = ProceduralTextureFactory.CreateBatteryLabelTexture("Tex_Battery1V5", "1,5V", new Color(0.18f, 0.62f, 0.32f));
             Texture2D texBat3V = ProceduralTextureFactory.CreateBatteryLabelTexture("Tex_Battery3V", "3V", new Color(0.18f, 0.46f, 0.82f));
             Texture2D texBat6V = ProceduralTextureFactory.CreateBatteryLabelTexture("Tex_Battery6V", "6V", new Color(0.84f, 0.30f, 0.18f));
 
             // Vật liệu URP/Lit tối ưu (dùng chung tối đa, bật GPU Instancing)
-            Material matFloor = CreateLitMaterial("Mat_Floor", urpLit, Color.white, 0f, 0.25f, texFloor, new Vector2(5f, 4f));
-            Material matWall = CreateLitMaterial("Mat_Wall", urpLit, new Color(0.93f, 0.94f, 0.96f), 0f, 0.15f);
-            Material matTrim = CreateLitMaterial("Mat_WallTrim", urpLit, new Color(0.76f, 0.78f, 0.82f), 0f, 0.25f);
-            Material matCeiling = CreateLitMaterial("Mat_Ceiling", urpLit, new Color(0.96f, 0.96f, 0.97f), 0f, 0.1f);
-            Material matGlass = CreateTransparentMaterial("Mat_Glass", urpLit, new Color(0.78f, 0.90f, 0.98f, 0.24f), 0.92f);
             Material matWood = CreateLitMaterial("Mat_Wood", urpLit, new Color(0.60f, 0.43f, 0.27f), 0f, 0.35f);
             Material matMetal = CreateLitMaterial("Mat_Metal", urpLit, new Color(0.32f, 0.35f, 0.40f), 0.78f, 0.65f);
             Material matDarkPlastic = CreateLitMaterial("Mat_DarkPlastic", urpLit, new Color(0.14f, 0.16f, 0.19f), 0.05f, 0.42f);
-            Material matBlackboard = CreateLitMaterial("Mat_Blackboard", urpLit, new Color(0.10f, 0.23f, 0.15f), 0f, 0.20f);
             Material matTableTop = CreateLitMaterial("Mat_TableTop", urpLit, Color.white, 0.05f, 0.38f, texWood, new Vector2(2f, 1f));
             Material matBoard = CreateLitMaterial("Mat_CircuitBoard", urpLit, new Color(0.12f, 0.27f, 0.21f), 0f, 0.32f);
             Material matSlot = CreateLitMaterial("Mat_BoardSlot", urpLit, new Color(0.22f, 0.34f, 0.42f), 0.05f, 0.35f);
@@ -97,8 +85,6 @@ namespace Bai25.Editor
             SetupLightingAndProbes();
             SetupLightPostProcessing();
 
-            BuildRoom(matFloor, matWall, matTrim, matCeiling, matGlass, matWood, matMetal, matBlackboard, matBookBlue);
-
             BuildLabTableAndInstruments(
                 matTableTop, matWood, matBoard, matSlot, matWireRed, matWireBlack,
                 matBat1V5, matBat3V, matBat6V, matAmmeterCase, matVoltmeterCase,
@@ -110,26 +96,29 @@ namespace Bai25.Editor
             CrosshairHUD hud = BuildHudCanvas();
             BuildPlayer(labBench, hud, tableTopTransform);
 
-            // Lưu scene trước khi bake để Unity tạo thư mục Lightmap đúng theo tên scene
-            EditorSceneManager.SaveScene(scene, ScenePath);
-            ConfigureAndBakeLightmap();
-
+            Stage4LightingAndPolishUpgrader.UpgradeSceneLightsAndProbes(AssetDatabase.LoadAssetAtPath<VolumeProfile>(VolumeProfilePath));
+            VRClassroomUpgrader.UpgradeVrClassroom(scene);
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[]
             {
                 new EditorBuildSettingsScene(ScenePath, true)
             };
             AssetDatabase.SaveAssets();
-            Debug.Log($"[SceneBuilder] Đã dựng xong scene 3D tối ưu 60 FPS tại {ScenePath}");
+            Debug.Log($"[SceneBuilder] Đã dựng phòng học chung Web và Quest tại {ScenePath}");
         }
 
         [MenuItem("Tools/Bake Lab Lighting")]
         public static void ConfigureAndBakeLightmap()
         {
-            LightmapEditorSettings.maxAtlasSize = 1024;
-            LightmapEditorSettings.bakeResolution = 10f;
-            LightmapEditorSettings.bounces = 2;
-            LightmapEditorSettings.lightmapper = LightmapEditorSettings.Lightmapper.ProgressiveCPU;
+            if (!Lightmapping.TryGetLightingSettings(out var settings))
+            {
+                settings = new LightingSettings();
+                Lightmapping.lightingSettings = settings;
+            }
+            settings.lightmapMaxSize = 1024;
+            settings.lightmapResolution = 10f;
+            settings.maxBounces = 2;
+            // Preserve the scene bake backend or the Editor default for a new scene.
             Lightmapping.Bake();
         }
 
@@ -221,33 +210,13 @@ namespace Bai25.Editor
             GameObject dirGo = new GameObject("Directional Light");
             Light dir = dirGo.AddComponent<Light>();
             dir.type = LightType.Directional;
+            dir.GetUniversalAdditionalLightData();
             dir.lightmapBakeType = LightmapBakeType.Realtime;
             dir.intensity = 0.55f;
             dir.color = new Color(1.0f, 0.97f, 0.92f);
             dir.shadows = LightShadows.Soft;
             dir.shadowStrength = 0.65f;
             dirGo.transform.rotation = Quaternion.Euler(48f, -32f, 0f);
-
-            // 3 Đèn trần đặt Baked để tối ưu WebGL 60 FPS
-            Vector3[] ceilingLights =
-            {
-                new Vector3(-2.5f, 2.95f, 1.5f),
-                new Vector3(2.5f, 2.95f, 1.5f),
-                new Vector3(0f, 2.95f, -1.8f)
-            };
-
-            for (int i = 0; i < ceilingLights.Length; i++)
-            {
-                GameObject ptGo = new GameObject($"CeilingLight_Baked_{i + 1}");
-                ptGo.transform.position = ceilingLights[i];
-                Light pt = ptGo.AddComponent<Light>();
-                pt.type = LightType.Point;
-                pt.lightmapBakeType = LightmapBakeType.Baked;
-                pt.range = 9.5f;
-                pt.intensity = 4.5f;
-                pt.color = new Color(1.0f, 0.96f, 0.90f);
-                pt.shadows = LightShadows.None;
-            }
 
             // Light Probe Group quanh bàn thí nghiệm cho các vật động (pin, đồng hồ, đèn)
             GameObject probeGo = new GameObject("LabLightProbes");
@@ -312,142 +281,6 @@ namespace Bai25.Editor
             Volume vol = volGo.AddComponent<Volume>();
             vol.isGlobal = true;
             vol.sharedProfile = profile;
-        }
-
-        private static void BuildRoom(
-            Material matFloor,
-            Material matWall,
-            Material matTrim,
-            Material matCeiling,
-            Material matGlass,
-            Material matWood,
-            Material matMetal,
-            Material matBlackboard,
-            Material matBookBlue)
-        {
-            GameObject roomRoot = new GameObject("Room");
-
-            CreateStaticPrimitive("Floor", PrimitiveType.Cube, roomRoot.transform,
-                new Vector3(0f, -0.1f, 0f), new Vector3(10f, 0.2f, 8f), matFloor, castShadows: false);
-            CreateStaticPrimitive("Ceiling", PrimitiveType.Cube, roomRoot.transform,
-                new Vector3(0f, 3.3f, 0f), new Vector3(10f, 0.2f, 8f), matCeiling, castShadows: false);
-
-            CreateStaticPrimitive("Wall_Back", PrimitiveType.Cube, roomRoot.transform,
-                new Vector3(0f, 1.6f, 4.1f), new Vector3(10f, 3.2f, 0.2f), matWall);
-
-            // Chân tường (baseboard) tạo chiều sâu
-            CreateStaticPrimitive("Baseboard_Back", PrimitiveType.Cube, roomRoot.transform,
-                new Vector3(0f, 0.06f, 3.99f), new Vector3(10f, 0.12f, 0.03f), matTrim, castShadows: false);
-            CreateStaticPrimitive("Baseboard_Left", PrimitiveType.Cube, roomRoot.transform,
-                new Vector3(-4.99f, 0.06f, 0f), new Vector3(0.03f, 0.12f, 8f), matTrim, castShadows: false);
-            CreateStaticPrimitive("Baseboard_Right", PrimitiveType.Cube, roomRoot.transform,
-                new Vector3(4.99f, 0.06f, 0f), new Vector3(0.03f, 0.12f, 8f), matTrim, castShadows: false);
-
-            // Tường trước khoét cửa ra vào
-            CreateStaticPrimitive("Wall_Front_Left", PrimitiveType.Cube, roomRoot.transform,
-                new Vector3(-2.8f, 1.6f, -4.1f), new Vector3(4.4f, 3.2f, 0.2f), matWall);
-            CreateStaticPrimitive("Wall_Front_Right", PrimitiveType.Cube, roomRoot.transform,
-                new Vector3(2.8f, 1.6f, -4.1f), new Vector3(4.4f, 3.2f, 0.2f), matWall);
-            CreateStaticPrimitive("Wall_Front_Top", PrimitiveType.Cube, roomRoot.transform,
-                new Vector3(0f, 2.7f, -4.1f), new Vector3(1.2f, 1.0f, 0.2f), matWall);
-            CreateStaticPrimitive("Door_Panel", PrimitiveType.Cube, roomRoot.transform,
-                new Vector3(0f, 1.1f, -4.05f), new Vector3(1.16f, 2.18f, 0.06f), matWood);
-
-            BuildWallWithWindow("Wall_Left", -5.1f, roomRoot.transform, matWall, matGlass, matTrim);
-            BuildWallWithWindow("Wall_Right", 5.1f, roomRoot.transform, matWall, matGlass, matTrim);
-
-            // Bảng đen có khung gỗ + khay phấn + 2 viên phấn
-            GameObject boardGo = CreateStaticPrimitive("Blackboard", PrimitiveType.Cube, roomRoot.transform,
-                new Vector3(0f, 1.75f, 3.96f), new Vector3(3.4f, 1.35f, 0.06f), matBlackboard);
-            CreateStaticPrimitive("BlackboardFrameBottom", PrimitiveType.Cube, roomRoot.transform,
-                new Vector3(0f, 1.04f, 3.92f), new Vector3(3.52f, 0.06f, 0.14f), matWood);
-            CreateStaticPrimitive("BlackboardFrameTop", PrimitiveType.Cube, roomRoot.transform,
-                new Vector3(0f, 2.45f, 3.95f), new Vector3(3.52f, 0.06f, 0.08f), matWood);
-            CreateStaticPrimitive("Chalk1", PrimitiveType.Cylinder, roomRoot.transform,
-                new Vector3(-0.35f, 1.08f, 3.88f), new Vector3(0.014f, 0.04f, 0.014f), matCeiling, castShadows: false)
-                .transform.localRotation = Quaternion.Euler(0f, 15f, 90f);
-            CreateStaticPrimitive("Chalk2", PrimitiveType.Cylinder, roomRoot.transform,
-                new Vector3(-0.22f, 1.08f, 3.88f), new Vector3(0.014f, 0.035f, 0.014f), matCeiling, castShadows: false)
-                .transform.localRotation = Quaternion.Euler(0f, -10f, 90f);
-            BuildBlackboardGuide(boardGo.transform);
-
-            // 2 tủ kệ + đồ vật trang trí nhỏ trên kệ
-            BuildCabinet("Cabinet_1", roomRoot.transform, new Vector3(-3.8f, 0f, 3.45f), matWood, matBookBlue);
-            BuildCabinet("Cabinet_2", roomRoot.transform, new Vector3(3.8f, 0f, 3.45f), matWood, matGlass);
-
-            BuildChair("Chair_3", roomRoot.transform, new Vector3(0f, 0f, 1.25f), Quaternion.Euler(0f, 180f, 0f), matWood, matMetal);
-        }
-
-        internal static void BuildBlackboardGuide(Transform board)
-        {
-            Transform guide = new GameObject("BlackboardGuide").transform;
-            guide.SetParent(board.parent, false);
-            guide.localRotation = board.localRotation;
-            guide.localPosition = board.localPosition + board.localRotation * (Vector3.back * (board.localScale.z * 0.5f + 0.012f));
-
-            Color chalk = new Color(0.96f, 0.98f, 0.92f);
-            Color heading = new Color(1f, 0.91f, 0.63f);
-            AddLine("Title", "BÀI 25 · ĐO DÒNG ĐIỆN VÀ HIỆU ĐIỆN THẾ", 0.51f, 1.21f, chalk, true);
-            AddLine("Setup", "Chọn pin bằng E hoặc kéo vào khe. Mở K khi lắp, tháo dụng cụ.", 0.31f, 0.99f, chalk);
-            AddLine("CurrentHeading", "1. ĐO CƯỜNG ĐỘ DÒNG ĐIỆN", 0.14f, 1.06f, heading, true);
-            AddLine("CurrentStep", "Đặt ampe kế vào A (1) hoặc A (2), gắn dây nối vào ô còn lại.", 0.01f, 1.03f, chalk);
-            AddLine("VoltageHeading", "2. ĐO HIỆU ĐIỆN THẾ CỦA ĐÈN", -0.15f, 1.06f, heading, true);
-            AddLine("VoltageStep", "Gắn hai dây nối vào hai ô A, đặt vôn kế song song ở ô V.", -0.28f, 1.01f, chalk);
-            AddLine("Measurement", "Đóng K để đọc số. Nhấn E khi ngắm vào công tắc K.", -0.43f, 1.02f, chalk, true);
-            AddLine("Controls", "WASD di chuyển · Giữ/thả chuột trái để lắp · Esc nhả chuột", -0.56f, 0.89f, chalk);
-
-            void AddLine(string name, string text, float y, float size, Color color, bool bold = false)
-            {
-                TMP_Text label = CreateWorldLabel(name, guide, text, new Vector3(0f, y, 0f), Quaternion.identity,
-                    size, 3.18f, 0.17f, color);
-                label.textWrappingMode = TextWrappingModes.NoWrap;
-                label.raycastTarget = false;
-                if (bold) label.fontStyle = FontStyles.Bold;
-            }
-        }
-
-        private static void BuildWallWithWindow(string prefix, float xPos, Transform parent, Material matWall, Material matGlass, Material matTrim)
-        {
-            CreateStaticPrimitive($"{prefix}_Bottom", PrimitiveType.Cube, parent,
-                new Vector3(xPos, 0.55f, 0f), new Vector3(0.2f, 1.1f, 8f), matWall);
-            CreateStaticPrimitive($"{prefix}_Top", PrimitiveType.Cube, parent,
-                new Vector3(xPos, 2.75f, 0f), new Vector3(0.2f, 0.9f, 8f), matWall);
-            CreateStaticPrimitive($"{prefix}_South", PrimitiveType.Cube, parent,
-                new Vector3(xPos, 1.7f, -2.5f), new Vector3(0.2f, 1.2f, 3.0f), matWall);
-            CreateStaticPrimitive($"{prefix}_North", PrimitiveType.Cube, parent,
-                new Vector3(xPos, 1.7f, 2.5f), new Vector3(0.2f, 1.2f, 3.0f), matWall);
-            CreateStaticPrimitive($"{prefix}_Sill", PrimitiveType.Cube, parent,
-                new Vector3(xPos > 0 ? xPos - 0.08f : xPos + 0.08f, 1.1f, 0f), new Vector3(0.14f, 0.04f, 2.06f), matTrim, castShadows: false);
-            CreateStaticPrimitive($"{prefix}_MullionV", PrimitiveType.Cube, parent,
-                new Vector3(xPos, 1.7f, 0f), new Vector3(0.05f, 1.2f, 0.04f), matTrim, castShadows: false);
-            CreateStaticPrimitive($"{prefix}_MullionH", PrimitiveType.Cube, parent,
-                new Vector3(xPos, 1.7f, 0f), new Vector3(0.05f, 0.04f, 2.0f), matTrim, castShadows: false);
-            CreateStaticPrimitive($"{prefix}_WindowGlass", PrimitiveType.Cube, parent,
-                new Vector3(xPos, 1.7f, 0f), new Vector3(0.03f, 1.2f, 2.0f), matGlass, castShadows: false);
-        }
-
-        private static void BuildCabinet(string name, Transform parent, Vector3 pos, Material matWood, Material propMat)
-        {
-            GameObject cab = new GameObject(name);
-            cab.transform.SetParent(parent, false);
-            cab.transform.position = pos;
-            CreateStaticPrimitive("Body", PrimitiveType.Cube, cab.transform, new Vector3(0f, 0.9f, 0f), new Vector3(1.4f, 1.8f, 0.55f), matWood);
-            // Vài cuốn sách / hộp nhỏ trên nóc tủ
-            CreateStaticPrimitive("PropBox", PrimitiveType.Cube, cab.transform, new Vector3(-0.25f, 1.86f, 0f), new Vector3(0.32f, 0.12f, 0.24f), propMat, castShadows: false);
-            CreateStaticPrimitive("PropBook", PrimitiveType.Cube, cab.transform, new Vector3(0.25f, 1.83f, 0f), new Vector3(0.24f, 0.06f, 0.30f), propMat, castShadows: false);
-        }
-
-        private static void BuildChair(string name, Transform parent, Vector3 pos, Quaternion rot, Material matWood, Material matMetal)
-        {
-            GameObject chair = new GameObject(name);
-            chair.transform.SetParent(parent, false);
-            chair.transform.SetPositionAndRotation(pos, rot);
-            CreateStaticPrimitive("Seat", PrimitiveType.Cube, chair.transform, new Vector3(0f, 0.45f, 0f), new Vector3(0.45f, 0.05f, 0.45f), matWood);
-            CreateStaticPrimitive("Backrest", PrimitiveType.Cube, chair.transform, new Vector3(0f, 0.72f, -0.20f), new Vector3(0.45f, 0.50f, 0.05f), matWood);
-            CreateStaticPrimitive("LegFL", PrimitiveType.Cylinder, chair.transform, new Vector3(-0.18f, 0.22f, 0.18f), new Vector3(0.04f, 0.22f, 0.04f), matMetal, castShadows: false);
-            CreateStaticPrimitive("LegFR", PrimitiveType.Cylinder, chair.transform, new Vector3(0.18f, 0.22f, 0.18f), new Vector3(0.04f, 0.22f, 0.04f), matMetal, castShadows: false);
-            CreateStaticPrimitive("LegBL", PrimitiveType.Cylinder, chair.transform, new Vector3(-0.18f, 0.22f, -0.18f), new Vector3(0.04f, 0.22f, 0.04f), matMetal, castShadows: false);
-            CreateStaticPrimitive("LegBR", PrimitiveType.Cylinder, chair.transform, new Vector3(0.18f, 0.22f, -0.18f), new Vector3(0.04f, 0.22f, 0.04f), matMetal, castShadows: false);
         }
 
         private static void BuildLabTableAndInstruments(
@@ -1053,6 +886,7 @@ namespace Bai25.Editor
             GameObject dotGo = new GameObject("CrosshairDot");
             dotGo.transform.SetParent(canvasGo.transform, false);
             Image dotImg = dotGo.AddComponent<Image>();
+            dotImg.raycastTarget = false;
             dotImg.color = new Color(1f, 1f, 1f, 0.9f);
             RectTransform dotRt = dotImg.rectTransform;
             dotRt.anchorMin = new Vector2(0.5f, 0.5f);
@@ -1063,6 +897,7 @@ namespace Bai25.Editor
             GameObject promptGo = new GameObject("InteractionPrompt");
             promptGo.transform.SetParent(canvasGo.transform, false);
             TextMeshProUGUI promptTmp = promptGo.AddComponent<TextMeshProUGUI>();
+            promptTmp.raycastTarget = false;
             promptTmp.fontSize = 26;
             promptTmp.alignment = TextAlignmentOptions.Center;
             promptTmp.color = new Color(1f, 0.95f, 0.70f, 1f);
@@ -1127,6 +962,7 @@ namespace Bai25.Editor
             camGo.transform.SetParent(playerGo.transform, false);
             camGo.transform.localPosition = new Vector3(0f, 1.6f, 0f);
             Camera cam = camGo.AddComponent<Camera>();
+            camGo.AddComponent<AudioListener>();
             cam.nearClipPlane = 0.1f;
             cam.farClipPlane = 50f;
             UniversalAdditionalCameraData uac = camGo.AddComponent<UniversalAdditionalCameraData>();
@@ -1138,6 +974,24 @@ namespace Bai25.Editor
 
             PlayerInteractor interactor = playerGo.AddComponent<PlayerInteractor>();
             interactor.Configure(camGo.transform, labBench, hud, tableTopTransform);
+            ConfigureSharedPlayer(playerGo, labBench, hud, tableTopTransform);
+        }
+
+        internal static void ConfigureSharedPlayer(GameObject player, LabBenchController bench, CrosshairHUD hud, Transform table)
+        {
+            T Ensure<T>(GameObject go) where T : Component =>
+                go.TryGetComponent(out T existing) ? existing : go.AddComponent<T>();
+
+            player.GetComponent<FirstPersonController>().enabled = true;
+            player.GetComponent<PlayerInteractor>().enabled = true;
+            var rig = Ensure<QuestVRRig>(player);
+            var ray = Ensure<QuestHandRayInteractor>(player);
+            var adapter = Ensure<QuestWorldHudAdapter>(hud.gameObject);
+            ray.Configure(rig, bench, table);
+            adapter.Configure(hud.GetComponent<Canvas>());
+            rig.enabled = ray.enabled = adapter.enabled = false;
+            Ensure<VRClassroomProps>(player).enabled = true;
+            Ensure<LabPlatform>(player).Configure(adapter);
         }
 
         private static void CreateEventSystem()

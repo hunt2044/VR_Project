@@ -6,8 +6,6 @@ namespace Bai25.Lab
 {
     public enum LessonStage
     {
-        EnterClass = 0,          // Cảnh 0: Vào lớp
-        InspectEquipment = 1,    // Cảnh 1: Nhận dụng cụ (kiểm kê 5 loại)
         ConfigureParams = 2,     // Cảnh 2: Cấu hình tham số
         Stage1Guided = 3,        // Cảnh 3: Chặng 1 - Làm theo hướng dẫn (hàng pin thấp nhất)
         Stage2Independent = 4,   // Cảnh 4: Chặng 2 - Tự làm (đủ Bảng 25.1 & 25.2)
@@ -48,7 +46,8 @@ namespace Bai25.Lab
         OverScale = 6,
         WrongBatteryForStage1 = 7,
         VoltageBatteryNotSelected = 8,
-        ReversedPolarity = 9
+        ReversedPolarity = 9,
+        DifferentConditions = 10
     }
 
     [Serializable]
@@ -206,7 +205,7 @@ namespace Bai25.Lab
         public string HintLevel3Action;
         public string[] DiagnosisOptions;
         public int CorrectDiagnosisIndex;
-        public SolutionEntry FixedSolution;
+        public Func<LiveCircuitEvaluation, SolutionEntry> BuildSolution;
     }
 
     public sealed class QuizQuestion
@@ -237,6 +236,6 @@ namespace Bai25.Lab
 
         public static string Amps(decimal val) => val.ToString("0.00", Vi);
         public static string Volts(decimal val) => val.ToString("0.0", Vi);
-        public static string Ohms(decimal val) => val.ToString("0", Vi);
+        public static string Ohms(decimal val) => val.ToString("0.#", Vi);
     }
 }

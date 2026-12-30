@@ -4,6 +4,8 @@
     "references": [
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
+        "Unity.InputSystem",
+        "Unity.XR.Interaction.Toolkit",
         "Bai25.Runtime"
     ],
     "includePlatforms": [

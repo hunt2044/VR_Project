@@ -7,17 +7,20 @@ namespace Bai25.Lab
     {
         public static List<FaultCircuitPreset> BuildFaultPresets(LessonParams p)
         {
-            decimal u1 = p.BatteryVolts[1];
-            decimal r = p.LampResistanceOhms;
-            decimal i1 = CircuitMath.RoundCurrent(CircuitMath.CalculateRawCurrent(u1, r, 0m));
-
             return new List<FaultCircuitPreset>
             {
-                BuildFaultSwitchOpen(u1, r, i1),
-                BuildFaultAmmeterReversed(i1),
-                BuildFaultVoltmeterReversed(u1),
-                BuildFaultMissingLamp(u1, r, i1)
+                BuildFaultSwitchOpen(p.LampResistanceOhms),
+                BuildFaultAmmeterReversed(),
+                BuildFaultVoltmeterReversed(),
+                BuildFaultMissingLamp(p.LampResistanceOhms)
             };
+        }
+
+        private static string CurrentCalculation(LiveCircuitEvaluation eval, decimal lampOhms)
+        {
+            string volts = LessonFormat.Volts(eval.Board.BatteryVolts);
+            string resistance = $"({LessonFormat.Ohms(lampOhms)} + {LessonFormat.Ohms(eval.Board.RheostatOhms)})";
+            return $"Mạch kín cho dòng I = {volts} / {resistance} ≈ {LessonFormat.Amps(eval.RoundedAmps)} A.";
         }
 
         public static List<QuizQuestion> BuildQuiz(LessonParams p, bool shuffle)
@@ -37,7 +40,7 @@ namespace Bai25.Lab
             return selected;
         }
 
-        private static FaultCircuitPreset BuildFaultSwitchOpen(decimal u1, decimal r, decimal i1)
+        private static FaultCircuitPreset BuildFaultSwitchOpen(decimal r)
         {
             return new FaultCircuitPreset
             {
@@ -54,15 +57,15 @@ namespace Bai25.Lab
                 HintLevel3Action = "Nhắm vào công tắc K và bấm [E] để đóng mạch.",
                 DiagnosisOptions = new[] { "Công tắc K đang mở", "Ampe kế ngược cực", "Thiếu bóng đèn" },
                 CorrectDiagnosisIndex = 0,
-                FixedSolution = new SolutionEntry(
+                BuildSolution = eval => new SolutionEntry(
                     "Đã sửa Mạch 1",
                     "kiểm tra trạng thái công tắc K.",
-                    $"Mạch kín cho dòng I = {LessonFormat.Volts(u1)} / {LessonFormat.Ohms(r)} ≈ {LessonFormat.Amps(i1)} A.",
+                    CurrentCalculation(eval, r),
                     "Mạch hở thì I = 0; đóng K để mạch kín thì đèn sáng.")
             };
         }
 
-        private static FaultCircuitPreset BuildFaultAmmeterReversed(decimal i1)
+        private static FaultCircuitPreset BuildFaultAmmeterReversed()
         {
             return new FaultCircuitPreset
             {
@@ -80,15 +83,15 @@ namespace Bai25.Lab
                 HintLevel3Action = "Mở K [E], nhắm Ampe kế bấm [R] để xoay đúng cực, rồi đóng K lại.",
                 DiagnosisOptions = new[] { "Công tắc K đang mở", "Ampe kế ngược cực", "Vôn kế ngược cực" },
                 CorrectDiagnosisIndex = 1,
-                FixedSolution = new SolutionEntry(
+                BuildSolution = eval => new SolutionEntry(
                     "Đã sửa Mạch 2",
                     "đảo lại chiều cực của Ampe kế.",
-                    $"Chốt (+) về phía cực (+) pin giúp kim chỉ đúng +{LessonFormat.Amps(i1)} A.",
+                    $"Chốt (+) về phía cực (+) pin giúp kim chỉ đúng +{LessonFormat.Amps(eval.RoundedAmps)} A.",
                     "Dòng điện phải đi vào chốt (+) và ra ở chốt (−) của ampe kế.")
             };
         }
 
-        private static FaultCircuitPreset BuildFaultVoltmeterReversed(decimal u1)
+        private static FaultCircuitPreset BuildFaultVoltmeterReversed()
         {
             return new FaultCircuitPreset
             {
@@ -107,15 +110,15 @@ namespace Bai25.Lab
                 HintLevel3Action = "Mở K [E], nhắm Vôn kế bấm [R] để xoay đúng cực, rồi đóng K.",
                 DiagnosisOptions = new[] { "Thiếu pin", "Ampe kế ngược cực", "Vôn kế ngược cực" },
                 CorrectDiagnosisIndex = 2,
-                FixedSolution = new SolutionEntry(
+                BuildSolution = eval => new SolutionEntry(
                     "Đã sửa Mạch 3",
                     "đảo lại chiều cực của Vôn kế.",
-                    $"Vôn kế chỉ đúng hiệu điện thế hai đầu đèn U = {LessonFormat.Volts(u1)} V.",
+                    $"Vôn kế chỉ đúng hiệu điện thế hai đầu đèn U = {LessonFormat.Volts(eval.RoundedVolts)} V.",
                     "Chốt (+) của vôn kế phải nối về phía cực dương của nguồn.")
             };
         }
 
-        private static FaultCircuitPreset BuildFaultMissingLamp(decimal u1, decimal r, decimal i1)
+        private static FaultCircuitPreset BuildFaultMissingLamp(decimal r)
         {
             return new FaultCircuitPreset
             {
@@ -132,10 +135,10 @@ namespace Bai25.Lab
                 HintLevel3Action = "Mở K [E], nhấc bóng đèn trên bàn đặt vào ô Đèn trên bảng mạch rồi đóng K.",
                 DiagnosisOptions = new[] { "Ô đèn đang trống", "Vôn kế ngược cực", "Công tắc K đang mở" },
                 CorrectDiagnosisIndex = 0,
-                FixedSolution = new SolutionEntry(
+                BuildSolution = eval => new SolutionEntry(
                     "Đã sửa Mạch 4",
                     "lắp lại bóng đèn vào ô đèn trên bảng mạch.",
-                    $"Mạch kín, I = {LessonFormat.Volts(u1)} / {LessonFormat.Ohms(r)} ≈ {LessonFormat.Amps(i1)} A.",
+                    CurrentCalculation(eval, r),
                     "Thiếu bóng đèn thì mạch hở (I = 0); lắp đủ thiết bị mạch mới hoạt động.")
             };
         }

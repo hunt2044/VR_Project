@@ -37,6 +37,11 @@ namespace Bai25.Interaction
         public string PromptText => promptText;
         public void RefreshPrompt()
         {
+            if (deviceKind == LabDeviceKind.ReportSheet)
+            {
+                promptText = "Phiếu kết quả   ·   Nhấp chuột hoặc nhấn E để mở";
+                return;
+            }
             string title = DeviceInspector.DeviceName(deviceKind);
             if (TryGetComponent(out BatteryItem source))
                 title += " " + source.Voltage.ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")) + " V";
@@ -47,8 +52,8 @@ namespace Bai25.Interaction
             {
                 LabDeviceKind.Battery => "   ·   Nhấp để chỉnh   ·   E để lắp   ·   Giữ để kéo",
                 LabDeviceKind.Switch => "   ·   Nhấp để xem   ·   E để đóng hoặc mở",
-                LabDeviceKind.Rheostat => "   ·   Nhấp để chỉnh điện trở",
-                LabDeviceKind.Blackboard => "   ·   E hoặc nhấp để mở bảng bài học",
+                LabDeviceKind.Rheostat => "   ·   Giữ chuột trái và kéo ngang   ·   E để nhập số",
+                LabDeviceKind.Blackboard => "   ·   Giữ chuột trái để viết phấn   ·   E để xem hướng dẫn",
                 _ when canHoldWithMouse => "   ·   Nhấp để xem   ·   Giữ để kéo",
                 _ => "   ·   Nhấp để xem"
             });
@@ -65,10 +70,12 @@ namespace Bai25.Interaction
             highlightRenderers = renderers;
         }
 
-        private void Awake()
+        private void Awake() => SetHomePose(transform.position, transform.rotation);
+
+        internal void SetHomePose(Vector3 position, Quaternion rotation)
         {
-            _homePosition = transform.position;
-            _homeRotation = transform.rotation;
+            _homePosition = position;
+            _homeRotation = rotation;
         }
 
         private void Start() => RefreshPrompt();

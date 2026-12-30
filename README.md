@@ -1,170 +1,123 @@
-# Phòng Thực Hành Vật Lí Ảo – KHTN 8, Bài 25
+# Phòng thực hành Vật lí ảo · KHTN 8, Bài 25
 
-**Đo cường độ dòng điện và hiệu điện thế** (chương trình Khoa học tự nhiên 8 – *Kết nối tri thức với cuộc sống*).
+**Đo cường độ dòng điện và hiệu điện thế** · Nhóm 4 · Kết nối tri thức với cuộc sống
 
-Ứng dụng mô phỏng 3D chạy trên **Unity `6000.6.7f1` (URP)** và xuất bản **WebGL** (điều khiển bằng chuột và bàn phím), giúp học sinh tự lắp mạch, đọc kim đồng hồ, ghi Bảng 25.1 & 25.2, tìm lỗi mạch hỏng và làm trắc nghiệm củng cố.
+Trong phòng học 3D, em lắp mạch điện, đọc đồng hồ, ghi 10 số đo, sửa bốn mạch bị lỗi và trả lời ba câu trắc nghiệm. **WebGL và Meta Quest dùng chung [LabLesson25.unity](Assets/Scenes/LabLesson25.unity)**, cùng cách tính số đo, ghi phiếu và chấm điểm. Cả hai đều vào thẳng màn hình **Cấu hình tham số thí nghiệm**.
 
-- **Link bản chơi thử (WebGL online):** *(chưa có – điền sau)*
-- **Video demo:** *(chưa có – điền sau)*
-- **Tài liệu báo cáo:** *(chưa có – điền sau)*
+[![Chơi trực tuyến](https://img.shields.io/badge/%E2%96%B6_Ch%C6%A1i_tr%E1%BB%B1c_tuy%E1%BA%BFn-006D65?style=for-the-badge)](https://hunt2044.github.io/VR_Project/)
 
----
+Mở trên máy tính, dùng chuột và bàn phím rồi chọn **Bắt đầu thí nghiệm**. Lần đầu tải khoảng 40 MB.
 
-## Nhóm thực hiện – Nhóm 4
+[Tải bản phát hành](https://github.com/hunt2044/VR_Project/releases/latest) để lấy bản WebGL, APK cho Meta Quest hoặc mã nguồn Unity đã có đủ tài nguyên.
 
-| STT | Họ và tên | MSSV | Vai trò |
-| :-: | --- | --- | --- |
-| 1 | | | |
-| 2 | | | |
-| 3 | | | |
+## Chọn cách chơi
 
-*(Bổ sung thông tin thành viên và phân công cụ thể trước khi nộp bài.)*
+| Muốn thử | Cách mở |
+| --- | --- |
+| Bàn phím và chuột | Mở scene trong Unity khi không kết nối kính rồi nhấn **Play**, hoặc chạy bản WebGL. |
+| Giả lập trong Unity | Dừng Play, chọn **Tools → VR → XR Device Simulator** rồi nhấn **Play**. Nhấp vào cửa sổ **Game**, nhấn **2** chọn tay phải, rê tia vào **Bắt đầu thí nghiệm** và nhấp chuột trái. |
+| Kính Meta Quest | Cài APK theo [hướng dẫn bên dưới](#meta-quest). Khi mở trên kính, ứng dụng tự dùng điều khiển VR. |
 
----
+Để trở lại chế độ chuột và bàn phím, dừng Play rồi bỏ dấu chọn **XR Device Simulator**. Unity chỉ nhớ tùy chọn này trong phiên Editor hiện tại. Có thể đổi chế độ ngay trong cùng scene.
 
-## Cấu trúc cây thư mục
+## Điều khiển
 
-```text
-VR_Project/
-├── Assets/
-│   ├── Editor/                         # Script công cụ chạy trong Unity Editor
-│   │   ├── ProceduralMeshFactory.cs    # Sinh mesh thiết bị bằng code
-│   │   ├── ProceduralTextureFactory.cs # Sinh texture đồng hồ, nhãn pin, gỗ, sàn
-│   │   ├── SceneBuilder.cs             # Dựng scene LabLesson25 (có hộp thoại xác nhận ghi đè)
-│   │   ├── Stage1ClassroomUpgrader.cs  # Nâng cấp vật liệu, poster, đạo cụ phòng học
-│   │   ├── VietnameseFontSetup.cs      # Thiết lập font NotoSans-Regular SDF tiếng Việt
-│   │   └── WebBuildConfigurator.cs     # Cấu hình & build WebGL (Builds/WebGL)
-│   ├── Fonts/                          # Font Noto Sans & atlas SDF (Git LFS)
-│   ├── Materials/                      # Vật liệu URP/Lit cho phòng, bàn và thiết bị
-│   ├── Meshes/                         # Mesh procedural đã sinh
-│   ├── Resources/
-│   │   └── Posters/                    # Ảnh sơ đồ Hình 25.1 & 25.2 nạp runtime (màn Kết quả)
-│   ├── Scenes/
-│   │   ├── LabLesson25.unity           # Scene chính của bài thực hành
-│   │   ├── LabLesson25/                # Lightmap & Reflection Probe đã bake
-│   │   └── SampleScene.unity           # Scene mẫu mặc định
-│   ├── Scripts/
-│   │   ├── Bai25.Runtime.asmdef
-│   │   ├── Interaction/
-│   │   │   ├── InteractableObject.cs   # Metadata thiết bị, highlight, đảo cực
-│   │   │   └── PlayerInteractor.cs     # Raycast, dùng [E], xoay cực [R], kéo/thả/snap
-│   │   ├── Lab/
-│   │   │   ├── AdjustableBoard.cs      # Bảng mạch nghiêng 16° điều chỉnh được
-│   │   │   ├── BatteryItem.cs          # Điện áp nguồn pin
-│   │   │   ├── CircuitMath.cs          # Tính toán mạch điện C# thuần & làm tròn nửa lên
-│   │   │   ├── LabBenchController.cs   # Điều phối bàn thí nghiệm, khe lắp, công tắc, đèn
-│   │   │   ├── LessonContracts.cs      # Kiểu dữ liệu cảnh học, tham số, bảng điểm
-│   │   │   ├── Lesson25Simulation.cs   # Máy trạng thái 8 cảnh, đánh giá điều kiện ghi, kiểm tra sai số
-│   │   │   ├── LessonPresets.cs        # 4 mạch hỏng & ngân hàng 6 câu trắc nghiệm
-│   │   │   ├── LessonScoring.cs        # Chấm điểm & tạo lời giải 3 dòng
-│   │   │   └── MeterNeedle3D.cs        # Kim đồng hồ giảm chấn, rung khi quá thang
-│   │   ├── Player/
-│   │   │   └── FirstPersonController.cs # Di chuyển WASD, xoay camera, khóa/mở chuột
-│   │   ├── UI/
-│   │   │   ├── ChalkboardStyle.cs      # Bảng màu bảng phấn, sprite 9-slice, helper UI
-│   │   │   ├── CrosshairHUD.cs         # Tâm ngắm, gợi ý thao tác, khởi tạo HUD
-│   │   │   ├── DeviceInspector.cs      # Xem cận cảnh thiết bị
-│   │   │   ├── DevicePreview.cs        # Preview thiết bị trong popup
-│   │   │   ├── FpsCounterHUD.cs        # Hiển thị FPS (F3) & đổi chất lượng (F4)
-│   │   │   ├── InspectorLayout.cs      # Hằng số layout & màu cho inspector
-│   │   │   ├── LessonHUDController.cs  # Panel phải bảng phấn, ô nhập Số đọc, tiến độ, [H]/[N]
-│   │   │   ├── LessonModals.cs         # Popup Cảnh 0, 2, 6, 7 & 2 sơ đồ mạch mẫu
-│   │   │   └── LessonReportTables.cs   # Bảng 25.1 & Bảng 25.2
-│   │   └── Visuals/
-│   │       └── LabVisualEffects.cs     # Quầng sáng đèn, pad ô lắp, mũi tên 3D, chớp lỗi, dây nối
-│   ├── Settings/                       # URP Asset (Web Low/High) & Volume Profile
-│   ├── Tests/                          # Kiểm thử EditMode (NUnit)
-│   │   ├── Bai25.Tests.asmdef
-│   │   ├── BoardGeometryTests.cs
-│   │   ├── CircuitMathTests.cs
-│   │   └── Lesson25SimulationTests.cs
-│   ├── TextMesh Pro/                   # Cấu hình TMP & shader mặc định
-│   └── Textures/
-│       ├── Graphics/                   # Texture phòng học, poster, normal map nhẹ
-│       └── Procedural/                 # Texture mặt đồng hồ, nhãn pin, gỗ, gạch
-├── docs/                           # Tài liệu dự án
-│   ├── AdjustableCircuit.md        # Thiết kế bảng mạch nghiêng điều chỉnh được
-│   ├── change.md                   # Nhật ký thay đổi code & logic
-│   ├── CREDITS.md                  # Nguồn tài nguyên & giấy phép
-│   └── ISSUES.md                   # Danh sách vấn đề còn tồn đọng
-├── Packages/                       # Danh sách package & lockfile
-├── ProjectSettings/                # Cấu hình Unity 6000.6.7f1 & Player Settings
-├── AGENTS.md                       # Quy ước đóng góp & yêu cầu bài học
-└── README.md
+| Thao tác | WebGL / Unity mặc định | Giả lập Quest | Kính Quest |
+| --- | --- | --- | --- |
+| Di chuyển | WASD, giữ Shift để đi nhanh | WASD | Cần trái |
+| Nhìn và ngắm | Di chuột | Nhấn 3 để xoay người, giữ Space để nhìn riêng bằng đầu, nhấn 2 để ngắm bằng tay phải | Quay đầu, xoay bằng cần phải, trỏ tay cầm |
+| Dùng đồ vật, lắp pin, đóng hoặc mở K | E | Chuột trái | Trigger |
+| Cầm và đặt vật | Giữ chuột trái rồi thả | Giữ G hoặc chuột giữa rồi thả | Giữ Grip rồi thả |
+| Xem dụng cụ, chỉnh điện áp pin | Nhấp nhanh chuột trái | E | A |
+| Đảo cực đồng hồ | R | R | B |
+| Kéo con chạy biến trở hoặc viết phấn | Giữ chuột trái rồi kéo | Giữ chuột trái rồi kéo | Giữ Trigger rồi kéo |
+| Xem hướng dẫn khi ngắm bảng đen | E | E | A |
+| Mở phiếu kết quả | P hoặc nhấp tờ phiếu | Tab rồi chọn phiếu | Menu bên trái rồi chọn phiếu |
+| Bật hoặc tắt nhạc nền | Phím B | Phím B hoặc Tab rồi chọn **Nhạc nền** | Menu bên trái rồi chọn **Nhạc nền** |
+
+- **Trên Web**, nhấp vào vùng 3D để khóa chuột. Nhấn Esc để thả chuột. H ẩn hoặc hiện bảng tìm lỗi. F3 bật thống kê, F4 đổi giữa Web Low và Web High.
+- **Trong giả lập**, nhấn 1 hoặc 2 để chọn tay trái hoặc phải. Rê chuột để xoay tay, giữ chuột phải để di chuyển tay và lăn bánh xe để chỉnh khoảng cách. Dùng H để đưa bảng lại gần và L để khóa hoặc thả chuột.
+- **Âm thanh** gồm tiếng bước chân, tiếng phấn, tiếng lau bảng và tiếng đồng hồ khi đứng gần. Trên Web và giả lập, nhấn M để tắt hoặc bật cả nhạc nền và hiệu ứng. Nút B trên tay cầm Quest vẫn dùng để đảo cực đồng hồ đo.
+- **Trong lớp học**, em có thể đọc và cầm sách, bật đèn, chỉnh quạt, kéo rèm, viết và lau bảng trong lúc làm bài. Đóng hộp thoại trước khi tương tác với đồ vật. Tờ phiếu cạnh mạch và tờ phiếu trên bàn giáo viên đều mở cùng một bảng kết quả.
+
+## Làm bài thực hành
+
+Chọn **Khôi phục mặc định** rồi **Bắt đầu thí nghiệm** để dùng các giá trị dưới đây. Giữ đèn ở 12 Ω và biến trở ở 0 Ω. **Mở công tắc K trước khi thay pin, tháo lắp dụng cụ hoặc đảo cực.**
+
+1. **Đo dòng điện với pin 1,5 V.** Lắp pin, đặt ampe kế vào A (1) và dây nối vào A (2). Đóng K, đợi kim ổn định rồi mở phiếu. Nhập `0,13` vào **Số đọc** và chọn **Ghi số đo**. Mở K, đổi chỗ ampe kế với dây nối rồi đo lần nữa.
+2. **Hoàn thành Bảng 25.1.** Chọn **Tiếp tục chặng 2**. Đo ở cả hai vị trí với pin 3 V rồi 6 V. Tháo vôn kế khi đo dòng điện.
+3. **Hoàn thành Bảng 25.2.** Với từng pin 1,5 V và 3 V, đặt vôn kế vào **V • NGUỒN** khi K mở và ghi số đo. Chuyển sang **V • ĐÈN**, nối đủ hai ô A, đóng K rồi ghi riêng số đo trên đèn.
+4. **Tìm lỗi và trắc nghiệm.** Khi phiếu đủ 10/10 ô, chọn nguyên nhân, sửa từng mạch rồi nhấn **Xác nhận sửa**. Trả lời ba câu hỏi để xem điểm, số sao, sơ đồ và lời giải từng bước. Có thể chơi lại hoặc đổi tham số.
+
+Trên Quest, dùng Trigger chọn từng chữ số và dấu phẩy trên bàn phím ảo. Nút **C** xóa số đang nhập. Nếu **Ghi số đo** bị mờ, hãy đọc thông báo trên phiếu và kiểm tra vị trí đồng hồ, chiều cực, dây nối và công tắc K.
+
+<details>
+<summary>Đối chiếu 10 số đo với cấu hình mặc định</summary>
+
+| Bảng 25.1 | 1,5 V | 3,0 V | 6,0 V |
+| --- | --- | --- | --- |
+| A (1) | 0,13 A | 0,25 A | 0,50 A |
+| A (2) | 0,13 A | 0,25 A | 0,50 A |
+
+| Bảng 25.2 | 1,5 V | 3,0 V |
+| --- | --- | --- |
+| U nguồn | 1,5 V | 3,0 V |
+| U đèn | 1,5 V | 3,0 V |
+
+Với pin 1,5 V, dòng điện tính được là 1,5 / 12 = 0,125 A. Đồng hồ làm tròn thành 0,13 A. Khi thay đổi điện áp pin hoặc điện trở, hãy đọc lại đồng hồ.
+
+</details>
+
+## Project setup
+
+Use Unity **6000.6.7f1** as pinned in [ProjectVersion.txt](ProjectSettings/ProjectVersion.txt). Install Git LFS and the build modules for your target. From a terminal, run the following commands for a fresh checkout.
+
+```sh
+git lfs install
+git clone --branch main https://github.com/hunt2044/VR_Project.git
+cd VR_Project
+git lfs pull
 ```
 
----
+Add the project folder in Unity Hub and open **Assets → Scenes → LabLesson25.unity**. The saved scene is ready to play. **Tools → Build Lab Scene** regenerates and overwrites it.
 
-## Hướng dẫn cài đặt
+### WebGL
 
-### 1. Chạy trong Unity Editor (dành cho thành viên nhóm)
+Install **Web Build Support**. Choose **Tools → Build WebGL (Builds/WebGL)**. This replaces the previous output in `Builds/WebGL`. From the project root, serve the files over HTTP and open [the local player](http://127.0.0.1:8000/).
 
-1. Cài **Unity `6000.6.7f1`** qua Unity Hub. Cài thêm module **Web Build Support** nếu cần build WebGL.
-2. Clone repository và tải đầy đủ file nhị phân (Git LFS):
-   ```powershell
-   git lfs install
-   git lfs pull
-   ```
-3. Mở thư mục dự án bằng Unity Hub (`6000.6.7f1`).
-4. Mở scene `Assets/Scenes/LabLesson25.unity` và nhấn **Play**.
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1 --directory Builds/WebGL
+```
 
-### 2. Build & chạy thử bản WebGL trên máy cá nhân
+### Meta Quest
 
-1. Trong Unity Editor, chọn menu **Tools → Build WebGL (Builds/WebGL)** (tự áp cấu hình WebGL2, `Compression Disabled`, `Code Optimization: Disk Size`, xuất ra `Builds/WebGL`).
-   - *Lưu ý:* lần build WebGL đầu tiên trên máy mới có thể mất lâu để biên dịch shader/IL2CPP; các lần sau nhanh hơn.
-2. Chạy server HTTP cục bộ tại thư mục gốc dự án:
-   ```powershell
-   python -m http.server 8080 --directory Builds/WebGL
-   ```
-3. Mở trình duyệt Chrome truy cập `http://localhost:8080`.
+Install **Android Build Support** with the Android SDK, NDK and OpenJDK. Select **Tools → VR → Build Meta Quest APK (Builds/Quest/Bai25_MetaQuest.apk)**. The build uses OpenXR and ARM64.
 
-### 3. Bản triển khai online (không cần cài Unity)
+To test on a headset, enable Developer Mode, connect over USB and approve USB debugging in the headset. With Android platform tools on your PATH, check that the intended headset is listed as `device` and install the APK from the project root.
 
-- *(Chưa cấu hình – có thể triển khai `Builds/WebGL` lên GitHub Pages, Netlify hoặc đính kèm file `.zip` ở GitHub Releases.)*
+```sh
+adb devices
+adb install -r Builds/Quest/Bai25_MetaQuest.apk
+```
 
----
+Launch the installed app from the headset's app library. The Editor preview works without an APK or a headset.
 
-## Hướng dẫn sử dụng
+## Verification
 
-### Phím tắt điều khiển
+Run **Window → General → Test Runner → EditMode → Bai25.Tests**. The [project tests](Assets/Tests/) cover the circuit, board geometry, panel placement and a complete XR Device Simulator run. [DeviceSimulatorTests](Assets/Tests/DeviceSimulatorTests.cs) uses Input System events to operate the simulated controllers. Disconnect any active headset before running this fixture. A real headset takes priority.
 
-| Phím / Thao tác | Chức năng |
+The following results are from the 29 December 2026 submission build (`de0583e`) tested in isolated copies with Unity **6000.6.4f1**. See the [release notes](https://github.com/hunt2044/VR_Project/releases/latest) for checks on the latest build.
+
+| Target | Observed result |
 | --- | --- |
-| **Click màn hình** | Khóa con trỏ chuột vào chế độ điều khiển 3D |
-| **`WASD`** + **`Shift`** | Di chuyển trong phòng học (giữ `Shift` để chạy nhanh) |
-| **Chuột** | Xoay góc nhìn |
-| **`E`** | Tương tác: chọn pin, bật/tắt công tắc `K`, mở bảng đen |
-| **Giữ chuột trái** | Nhấc dụng cụ, đưa vào ô trên bảng mạch và thả để lắp |
-| **`R`** | Xoay/đảo chiều cực `+` / `−` của Ampe kế hoặc Vôn kế (khi `K` mở) |
-| **`Tab`** / **`Esc`** | Mở khóa / khóa lại con trỏ chuột để bấm giao diện bên phải |
-| **`H`** | Thu gọn / hiện lại bảng hướng dẫn bên phải |
-| **`N`** | Nhảy nhanh sang cảnh kế tiếp (hỗ trợ demo) |
-| **`F3`** | Bật/tắt bảng thống kê FPS |
-| **`F4`** | Đổi mức đồ họa `Web High` / `Web Low` |
+| Unity Editor | 39/39 tests passed, including the return to desktop controls after simulation. |
+| Chromium WebGL 2 | All 10 readings, four repairs and three answers were correct. The recorded run took 10 min 25 s and scored 92/100, outside the eight-minute speed bonus. Confirmed the lamp reading was blocked with K open and replay reset the sheet. Rendering used SwiftShader. |
+| XR Device Simulator | Entered all ten readings on the VR keypad, repaired four faults, answered three questions, scored 100/100 and verified replay. |
+| Android APK | Build, signature and package checks passed. Physical Quest tracking, controls and performance remain unverified. |
 
-### Quy trình thực hành (8 cảnh)
+## Source and references
 
-1. **Cảnh 0 – Vào lớp**: Đi tới bảng đen (hoặc bấm nút trên popup) để bắt đầu.
-2. **Cảnh 1 – Kiểm kê (0/5)**: Nhìn vào đủ 5 loại dụng cụ trên bàn (`Pin`, `Công tắc K`, `Ampe kế`, `Vôn kế`, `Đèn Đ`).
-3. **Cảnh 2 – Cấu hình tham số**: Kiểm tra/chỉnh 3 mức pin, điện trở `R` của đèn, thang đo Ampe kế/Vôn kế (có kiểm tra chống vượt thang).
-4. **Chặng 1 – Làm theo hướng dẫn**: Dùng mức pin thấp nhất, đo dòng điện `I` tại vị trí `A(1)` và `A(2)`, **đọc kim → nhập số vào ô `Số đọc`** → bấm **Ghi số đo**.
-5. **Chặng 2 – Tự làm**: Đo đủ 8 ô còn lại (4 ô Bảng 25.1 + 4 ô Bảng 25.2, gồm `U nguồn` và `U đèn`), tổng `10/10` ô.
-6. **Chặng 3 – Tìm lỗi (4 mạch hỏng)**: Chẩn đoán nguyên nhân, sửa mạch đúng rồi bấm **Xác nhận sửa**.
-7. **Cảnh 6 – Trắc nghiệm**: Trả lời 3 câu hỏi lấy ngẫu nhiên từ ngân hàng 6 câu.
-8. **Cảnh 7 – Kết quả**: Xem điểm/100, sao, thời gian, số lần gợi ý, đối chiếu 2 sơ đồ Hình 25.1 & 25.2, xem lời giải từng bước hoặc chơi lại.
-
----
-
-## Kiểm thử (EditMode)
-
-Mở **Window → General → Test Runner → EditMode**, chọn `Bai25.Tests` và bấm **Run All** (`17/17` test kiểm tra hình học bảng/công tắc, toán mạch `CircuitMath`, cấu hình thang đo, luồng 8 cảnh, chẩn đoán lỗi, sai số số đọc học sinh nhập và chấm điểm).
-
----
-
-## Tài liệu liên quan
-
-- [AGENTS.md](AGENTS.md) – Quy ước dự án, phân công và checklist nghiệm thu
-- [docs/AdjustableCircuit.md](docs/AdjustableCircuit.md) – Thiết kế bảng mạch nghiêng điều chỉnh được
-- [docs/change.md](docs/change.md) – Nhật ký chi tiết các thay đổi code, logic và đồ họa
-- [docs/ISSUES.md](docs/ISSUES.md) – Các vấn đề còn tồn đọng và thứ tự ưu tiên xử lý
-- [docs/CREDITS.md](docs/CREDITS.md) – Nguồn tài nguyên và giấy phép (OFL-1.1 / procedural)
+- [LabPlatform](Assets/Scripts/Player/LabPlatform.cs) selects the active controls. [Interaction](Assets/Scripts/Interaction/) and [VR](Assets/Scripts/VR/) handle input and classroom objects.
+- [Lab](Assets/Scripts/Lab/) contains circuit and scoring rules. [UI](Assets/Scripts/UI/) handles the report, device inspector and lesson dialogs.
+- [WebGL build tools](Assets/Editor/WebBuildConfigurator.cs) and [Quest build tools](Assets/Editor/QuestVRBuildConfigurator.cs) share the saved lesson scene.
+- [Contributor guide](AGENTS.md) · [Circuit design](Docs/AdjustableCircuit.md) · [Change log](docs/change.md) · [Issue notes](docs/ISSUES.md) · [Credits and licenses](docs/CREDITS.md)

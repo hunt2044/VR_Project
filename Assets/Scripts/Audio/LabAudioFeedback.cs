@@ -11,16 +11,17 @@ namespace Bai25.Audio
     {
         private AudioSource _source;
         private LabBenchController _bench;
-        private PlayerInteractor _interactor;
+        private LabInteractor _interactor;
         private Lesson25Simulation _sim;
 
         private AudioClip _clickClip;
         private AudioClip _snapClip;
         private AudioClip _errorClip;
         private AudioClip _stageClip;
-        private bool _muted;
 
-        public void Initialize(LabBenchController bench, PlayerInteractor interactor)
+        public static bool IsMuted { get; private set; }
+
+        public void Initialize(LabBenchController bench, LabInteractor interactor)
         {
             _bench = bench;
             _interactor = interactor;
@@ -76,7 +77,7 @@ namespace Bai25.Audio
 #else
             bool mPressed = Input.GetKeyDown(KeyCode.M);
 #endif
-            if (mPressed) _muted = !_muted;
+            if (mPressed) IsMuted = !IsMuted;
         }
 
         private void OnDevicePunched(InteractableObject _) => Play(_clickClip, 0.9f);
@@ -87,7 +88,7 @@ namespace Bai25.Audio
 
         private void Play(AudioClip clip, float volumeScale)
         {
-            if (_muted || _source == null || clip == null) return;
+            if (IsMuted || _source == null || clip == null) return;
             _source.PlayOneShot(clip, volumeScale);
         }
 

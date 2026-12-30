@@ -23,6 +23,7 @@ namespace Bai25.Lab
         private float _currentAngle;
         private float _angleVelocity;
         private bool _isOverScale;
+        private Texture2D _runtimeDial;
 
         public void Configure(Transform needle, TMP_Text readout, float maxVal, string meterUnit, string numFormat)
         {
@@ -39,7 +40,23 @@ namespace Bai25.Lab
 
         public void SetMaxScale(float maxVal)
         {
+            if (_runtimeDial != null && Mathf.Approximately(maxScale, maxVal)) return;
             maxScale = maxVal;
+            var dial = needleTransform != null ? needleTransform.parent.Find("Dial") : null;
+            if (dial == null || !dial.TryGetComponent<Renderer>(out var renderer)) return;
+
+            if (_runtimeDial != null) Destroy(_runtimeDial);
+            _runtimeDial = MeterDialTexture.Create((decimal)maxVal, unit);
+            var properties = new MaterialPropertyBlock();
+            renderer.GetPropertyBlock(properties);
+            properties.SetTexture("_BaseMap", _runtimeDial);
+            properties.SetTexture("_MainTex", _runtimeDial);
+            renderer.SetPropertyBlock(properties);
+        }
+
+        private void OnDestroy()
+        {
+            if (_runtimeDial != null) Destroy(_runtimeDial);
         }
 
         public void SetValue(decimal rawValue, bool reversedPolarity = false, bool overScale = false)

@@ -40,15 +40,17 @@ namespace Bai25.UI
             _plate.color = InspectorLayout.Ink;
             _plate.raycastTarget = false;
             _plate.enabled = false;
-            ApplyWorldContrast();
-
-            var bench = FindFirstObjectByType<Bai25.Lab.LabBenchController>();
-            var interactor = FindFirstObjectByType<Bai25.Interaction.PlayerInteractor>();
-            var player = FindFirstObjectByType<Bai25.Player.FirstPersonController>();
-            if (GetComponent<LessonHUDController>() == null && bench != null)
+            var bench = FindAnyObjectByType<Bai25.Lab.LabBenchController>();
+            if (bench != null) ApplyWorldContrast(bench.transform);
+            var platform = FindAnyObjectByType<Bai25.Player.LabPlatform>();
+            var interactor = platform.ActiveInteractor;
+            var player = platform.GetComponent<Bai25.Player.FirstPersonController>();
+            if (bench != null)
             {
                 var lessonHud = gameObject.AddComponent<LessonHUDController>();
                 lessonHud.Initialize(bench, interactor, player);
+                if (TryGetComponent(out Bai25.VR.QuestWorldHudAdapter adapter) && adapter.enabled)
+                    adapter.Initialize(lessonHud, bench, player);
             }
             if (bench != null && bench.GetComponent<Bai25.Visuals.LabVisualEffects>() == null)
             {
@@ -60,11 +62,16 @@ namespace Bai25.UI
                 var sfx = bench.gameObject.AddComponent<Bai25.Audio.LabAudioFeedback>();
                 sfx.Initialize(bench, interactor);
             }
+            if (bench != null && bench.GetComponent<Bai25.Audio.LabAmbientAudio>() == null)
+            {
+                var amb = bench.gameObject.AddComponent<Bai25.Audio.LabAmbientAudio>();
+                amb.Initialize(platform != null ? platform.GetComponent<CharacterController>() : null);
+            }
         }
 
-        private void ApplyWorldContrast()
+        private void ApplyWorldContrast(Transform bench)
         {
-            foreach (var label in FindObjectsByType<TextMeshPro>())
+            foreach (var label in bench.GetComponentsInChildren<TextMeshPro>())
             {
                 if (_outlinedFont == null)
                 {
@@ -78,7 +85,13 @@ namespace Bai25.UI
                 label.color = label.name == "DigitalReadout" ? InspectorLayout.Mint :
                     label.name.EndsWith("Heading") ? InspectorLayout.Gold : Color.white;
                 label.textWrappingMode = TextWrappingModes.NoWrap;
-                if (label.name == "DigitalReadout") label.fontSize = 0.33f;
+                if (label.name == "DigitalReadout")
+                {
+                    // Keep longer warnings inside the LCD, clear of the adjacent meter name.
+                    label.fontSizeMin = 0.14f;
+                    label.fontSizeMax = 0.33f;
+                    label.enableAutoSizing = true;
+                }
                 if (label.name == "MeterName") label.fontSize = 0.127f;
                 if (label.name == "Setup") label.text = "Nhấp để xem và chỉnh. Nhấn E để lắp nguồn hoặc bật, tắt K.";
                 if (label.name == "Controls") label.text = "Giữ chuột trái để kéo · Mở K trước khi lắp, tháo dụng cụ.";
@@ -96,7 +109,7 @@ namespace Bai25.UI
         public void SetPrompt(string text)
         {
             if (promptText == null) return;
-            if (!_inspecting && Cursor.lockState != CursorLockMode.Locked)
+            if (!_inspecting && GetComponent<Canvas>().renderMode != RenderMode.WorldSpace && Cursor.lockState != CursorLockMode.Locked)
                 text = "Nhấp vào màn hình để điều khiển";
             text ??= string.Empty;
             if (_plate != null && promptText.text != text)
