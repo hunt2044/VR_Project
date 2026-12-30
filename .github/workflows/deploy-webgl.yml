@@ -1,0 +1,124 @@
+name: Publish WebGL to GitHub Pages
+run-name: Publish WebGL · ${{ github.event.release.tag_name || inputs.tag || 'latest release' }}
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag (leave blank for the latest stable release)
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: github-pages-webgl
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.event_name == 'release' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Download and verify the WebGL release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+          TAG: ${{ inputs.tag }}
+        shell: python
+        run: |
+          import hashlib, json, os, shutil, subprocess, time, zipfile
+          from pathlib import Path, PurePosixPath
+          from urllib.parse import quote
+
+          api = "repos/" + os.environ["GITHUB_REPOSITORY"] + "/releases/"
+          release_id, tag = os.environ["RELEASE_ID"], os.environ["TAG"].strip()
+          endpoint = release_id or ("tags/" + quote(tag, safe="") if tag else "latest")
+
+          # Allow publishers that upload binaries just after publishing the release.
+          for attempt in range(7):
+              release = json.loads(subprocess.check_output(["gh", "api", api + endpoint]))
+              if release["draft"]:
+                  raise SystemExit("Only published releases can be deployed.")
+              assets = [a for a in release["assets"] if a["state"] == "uploaded"
+                        and "webgl" in a["name"].lower() and a["name"].lower().endswith(".zip")]
+              if assets or attempt == 6:
+                  break
+              time.sleep(15)
+          if len(assets) != 1:
+              raise SystemExit("Attach exactly one WebGL ZIP to the release, then rerun this workflow.")
+
+          asset = assets[0]
+          archive = Path("webgl.zip")
+          with archive.open("wb") as output:
+              subprocess.run(["gh", "api", api + "assets/" + str(asset["id"]),
+                              "-H", "Accept: application/octet-stream"], stdout=output, check=True)
+          with archive.open("rb") as source:
+              digest = hashlib.file_digest(source, "sha256").hexdigest()
+          if asset.get("digest") != "sha256:" + digest:
+              raise SystemExit("Release asset SHA-256 did not match GitHub metadata.")
+          print("Verified", release["tag_name"], asset["name"], digest)
+
+          # Only publish player files. Never unpack a source project or execute release code.
+          site = Path("site")
+          site.mkdir()
+          with zipfile.ZipFile(archive) as z:
+              if sum(f.file_size for f in z.infolist()) > 1_000_000_000:
+                  raise SystemExit("Unpacked player exceeds the Pages size limit.")
+              for entry in z.infolist():
+                  name = PurePosixPath(entry.filename)
+                  if name.is_absolute() or ".." in name.parts or "\\" in entry.filename:
+                      raise SystemExit("Invalid ZIP path.")
+                  if entry.is_dir() or not name.parts:
+                      continue
+                  if str(name) not in ("index.html", "favicon.ico") and name.parts[0] not in (
+                      "Build", "TemplateData", "StreamingAssets"
+                  ):
+                      continue
+                  target = site / name
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  with z.open(entry) as src, target.open("xb") as dst:
+                      shutil.copyfileobj(src, dst)
+
+          index = site / "index.html"
+          if not index.is_file():
+              raise SystemExit("Expected index.html at the root of the WebGL ZIP.")
+          html = index.read_text(encoding="utf-8")
+          build = site / "Build"
+          for suffix in (".loader.js", ".framework.js", ".data", ".wasm"):
+              if not any(p.is_file() and p.stat().st_size and p.name in html
+                         for p in build.glob("*" + suffix)):
+                  raise SystemExit("Missing or empty WebGL file: " + suffix)
+          if "createUnityInstance" not in html:
+              raise SystemExit("Expected a Unity WebGL index.html at the ZIP root.")
+
+          # Keep browser caches from mixing binaries from different releases.
+          if 'var buildUrl = "Build";' in html:
+              folder = "Build-" + digest[:16]
+              build.rename(site / folder)
+              index.write_text(html.replace('var buildUrl = "Build";', f'var buildUrl = "{folder}";'),
+                               encoding="utf-8")
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish the verified player
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
