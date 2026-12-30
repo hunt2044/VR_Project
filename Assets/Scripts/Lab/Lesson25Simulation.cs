@@ -51,11 +51,12 @@ namespace Bai25.Lab
     public sealed class Lesson25Simulation
     {
         private readonly Dictionary<ReportCellId, decimal> _recordedValues = new Dictionary<ReportCellId, decimal>();
-        private readonly Dictionary<ReportCellId, BoardSnapshot> _currentConditions = new Dictionary<ReportCellId, BoardSnapshot>();
+        private readonly Dictionary<ReportCellId, BoardSnapshot> _recordedConditions = new();
         private readonly Dictionary<ReportCellId, SolutionEntry> _cellSolutions = new Dictionary<ReportCellId, SolutionEntry>();
         private readonly List<FaultCircuitPreset> _faultPresets = new List<FaultCircuitPreset>();
         private readonly List<QuizQuestion> _quizQuestions = new List<QuizQuestion>();
         private readonly Dictionary<int, int> _quizAnswers = new Dictionary<int, int>();
+        private readonly HashSet<(int fault, int level)> _seenHints = new();
 
         public LessonParams Params { get; private set; } = new LessonParams();
         public LessonStage Stage { get; private set; } = LessonStage.ConfigureParams;
@@ -134,7 +135,7 @@ namespace Bai25.Lab
             if (!Params.Validate(out error)) return false;
             ExperimentStartTime = currentTimeSeconds;
             Stage = LessonStage.Stage1Guided;
-            RebuildPresetsAndQuiz();
+            RebuildPresetsAndQuiz(shuffleQuiz: true);
             StageChanged?.Invoke();
             return true;
         }
@@ -209,8 +210,7 @@ namespace Bai25.Lab
             if (!eval.CanRecord || eval.TargetCell == ReportCellId.None) return false;
 
             _recordedValues[eval.TargetCell] = eval.RecordValue;
-            if (eval.TargetCell <= ReportCellId.I_B2_Pos2)
-                _currentConditions[eval.TargetCell] = eval.Board;
+            _recordedConditions[eval.TargetCell] = eval.Board;
             SolutionEntry built = LessonScoring.BuildSolutionForCell(Params, eval);
             _cellSolutions[eval.TargetCell] = built;
             solution = built;
@@ -322,7 +322,7 @@ namespace Bai25.Lab
         public bool AnswerCurrentQuiz(int optionIndex, float currentTimeSeconds, out bool isCorrect, out string explanation)
         {
             QuizQuestion q = GetCurrentQuizQuestion();
-            if (q == null)
+            if (Stage != LessonStage.Quiz || q == null || optionIndex < 0 || optionIndex >= q.Options.Length)
             {
                 isCorrect = false;
                 explanation = string.Empty;
@@ -348,9 +348,11 @@ namespace Bai25.Lab
             return true;
         }
 
-        // Level 1 is free so students are not discouraged; levels 2-3 cost 3 points each (capped at 10).
+        // Both measurement stages share the same hints. Each fault has its own set.
         public void RegisterHintUsed(int level = 1)
         {
+            int fault = Stage == LessonStage.Stage3FaultFinding ? CurrentFaultIndex : -1;
+            if (level < 1 || level > 3 || !_seenHints.Add((fault, level))) return;
             UsedHint = true;
             HintCount++;
             if (level >= 2) HintPenaltyPoints = Math.Min(10, HintPenaltyPoints + 3);
@@ -363,15 +365,17 @@ namespace Bai25.Lab
                 QuizCorrectCount,
                 HintPenaltyPoints,
                 HintCount,
-                ExperimentEndTime - ExperimentStartTime);
+                ExperimentEndTime - ExperimentStartTime,
+                skippedFault: CurrentFaultIndex > FaultFixedCount);
 
         private void ResetProgress(float currentTimeSeconds)
         {
             LatestEvaluation = default;
             _recordedValues.Clear();
-            _currentConditions.Clear();
+            _recordedConditions.Clear();
             _cellSolutions.Clear();
             _quizAnswers.Clear();
+            _seenHints.Clear();
             CurrentFaultIndex = 0;
             FaultFixedCount = 0;
             CurrentQuizIndex = 0;
@@ -401,7 +405,13 @@ namespace Bai25.Lab
                 SetIneligible(ref eval, MeasurementEligibilityReason.EmptySlot, "Chưa có pin trong khe nguồn.");
                 return;
             }
-            if (!s.HasLamp)
+            if (s.BatteryVolts <= 0m)
+            {
+                SetIneligible(ref eval, MeasurementEligibilityReason.ZeroSupply, "Hãy tăng điện áp pin lên trên 0 V trước khi ghi.");
+                return;
+            }
+            bool measuringSource = Stage == LessonStage.Stage2Independent && s.VoltmeterAtSource;
+            if (!s.HasLamp && !measuringSource)
             {
                 SetIneligible(ref eval, MeasurementEligibilityReason.MissingLamp, "Mạch chưa có bóng đèn.");
                 return;
@@ -436,18 +446,27 @@ namespace Bai25.Lab
                     "Cần đóng K (và lắp đủ dây nối ở A) thì vôn kế hai đầu đèn mới có số chỉ.");
                 return;
             }
-            if (eval.IsVoltmeterOverScale)
+            // A lamp reading must also allow its source to be measured on the locked scale.
+            if (s.BatteryVolts > Params.VoltmeterMaxVolts)
             {
                 SetIneligible(ref eval, MeasurementEligibilityReason.OverScale,
-                    $"Vượt thang vôn kế {LessonFormat.Volts(Params.VoltmeterMaxVolts)} V! Hãy đổi sang thang 15 V.");
+                    $"Hãy giảm điện áp pin xuống tối đa {LessonFormat.Volts(Params.VoltmeterMaxVolts)} V để đo được cả nguồn và đèn.");
                 return;
             }
 
             bool isFirst = s.BatteryIndex == Params.VoltageBatteryIndexA;
+            var source = isFirst ? ReportCellId.U_A_Source : ReportCellId.U_B_Source;
+            var lamp = isFirst ? ReportCellId.U_A_Lamp : ReportCellId.U_B_Lamp;
+            var other = s.VoltmeterAtSource ? lamp : source;
+            if (_recordedConditions.TryGetValue(other, out var previous) && s.BatteryVolts != previous.BatteryVolts)
+            {
+                SetIneligible(ref eval, MeasurementEligibilityReason.DifferentConditions,
+                    $"Đặt pin về {LessonFormat.Volts(previous.BatteryVolts)} V để so sánh U nguồn và U đèn.");
+                return;
+            }
+            if (HasDuplicateSupply(s, voltageTable: true, ref eval)) return;
             eval.CanRecord = true;
-            eval.TargetCell = s.VoltmeterAtSource
-                ? (isFirst ? ReportCellId.U_A_Source : ReportCellId.U_B_Source)
-                : (isFirst ? ReportCellId.U_A_Lamp : ReportCellId.U_B_Lamp);
+            eval.TargetCell = s.VoltmeterAtSource ? source : lamp;
             eval.RecordValue = eval.RoundedVolts;
             eval.RecordUnit = "V";
             eval.StatusMessage = s.VoltmeterAtSource
@@ -484,7 +503,7 @@ namespace Bai25.Lab
             if (eval.IsAmmeterOverScale)
             {
                 SetIneligible(ref eval, MeasurementEligibilityReason.OverScale,
-                    $"I = {LessonFormat.Amps(eval.RawCurrentAmps)} A vượt thang {LessonFormat.Volts(Params.AmmeterMaxAmps)} A! Đổi sang thang 3 A.");
+                    $"Vượt thang {LessonFormat.Volts(Params.AmmeterMaxAmps)} A. Hãy giảm điện áp pin hoặc tăng biến trở.");
                 return;
             }
             if (s.BatteryIndex < 0 || s.BatteryIndex > 2)
@@ -497,7 +516,7 @@ namespace Bai25.Lab
             // Compare both ammeter positions at the same supply and resistance,
             // even if two different conditions round to the same displayed reading.
             var other = ResolveCurrentCell(s.BatteryIndex, !s.AmmeterAtPos1);
-            if (_currentConditions.TryGetValue(other, out BoardSnapshot previous) &&
+            if (_recordedConditions.TryGetValue(other, out BoardSnapshot previous) &&
                 (previous.BatteryVolts != s.BatteryVolts || previous.RheostatOhms != s.RheostatOhms))
             {
                 SetIneligible(ref eval, MeasurementEligibilityReason.DifferentConditions,
@@ -506,11 +525,26 @@ namespace Bai25.Lab
                 return;
             }
 
+            if (HasDuplicateSupply(s, voltageTable: false, ref eval)) return;
             eval.CanRecord = true;
             eval.TargetCell = ResolveCurrentCell(s.BatteryIndex, s.AmmeterAtPos1);
             eval.RecordValue = eval.RoundedAmps;
             eval.RecordUnit = "A";
             eval.StatusMessage = $"Sẵn sàng ghi I = {LessonFormat.Amps(eval.RecordValue)} A.";
+        }
+
+        private bool HasDuplicateSupply(BoardSnapshot board, bool voltageTable, ref LiveCircuitEvaluation eval)
+        {
+            foreach (var entry in _recordedConditions)
+            {
+                if ((entry.Key >= ReportCellId.U_A_Source) != voltageTable) continue;
+                var previous = entry.Value;
+                if (previous.BatteryIndex == board.BatteryIndex || previous.BatteryVolts != board.BatteryVolts) continue;
+                SetIneligible(ref eval, MeasurementEligibilityReason.DifferentConditions,
+                    $"Pin {previous.BatteryIndex + 1} đã dùng mức {LessonFormat.Volts(board.BatteryVolts)} V trong bảng này. Hãy chọn mức điện áp khác.");
+                return true;
+            }
+            return false;
         }
 
         private void TryAdvanceAfterCommit(bool autoAdvance)
@@ -531,6 +565,7 @@ namespace Bai25.Lab
             }
             else if (Stage == LessonStage.Stage2Independent && _recordedValues.Count >= 10)
             {
+                LatestEvaluation = default;
                 CurrentFaultIndex = 0;
                 IsCurrentFaultDiagnosed = false;
                 Stage = LessonStage.Stage3FaultFinding;

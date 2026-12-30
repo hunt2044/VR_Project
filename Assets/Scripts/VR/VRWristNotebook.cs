@@ -26,6 +26,8 @@ namespace Bai25.VR
         private Canvas _tooltipCanvas;
         private TMP_Text _tooltipText;
         private float _statusToastUntil;
+        private bool _pickupPrompt;
+        private const float ToastScale = 0.00095f;
 
         public Canvas MenuCanvas => _menuCanvas;
         public bool IsMenuOpen => _menuCanvas != null && _menuCanvas.gameObject.activeSelf;
@@ -75,22 +77,38 @@ namespace Bai25.VR
             if (!show) return;
 
             _tooltipText.text = text;
-            _tooltipCanvas.transform.position = worldPos + Vector3.up * 0.14f;
+            Transform tip = _tooltipCanvas.transform;
+            tip.position = worldPos + Vector3.up * 0.14f;
             if (_rig != null && _rig.RigCamera != null)
             {
-                _tooltipCanvas.transform.rotation = _rig.RigCamera.transform.rotation;
+                Transform head = _rig.RigCamera.transform;
+                float distance = Vector3.Distance(head.position, worldPos);
+                // Keep the text readable across the bench without covering nearby objects.
+                tip.localScale = Vector3.one * Mathf.Clamp(distance * 0.00105f, 0.00065f, 0.0032f);
+                tip.rotation = head.rotation;
             }
         }
 
         public void ShowToast(string msg) => ShowToast(msg, 3.0f);
 
-        public void ShowToast(string msg, float duration)
+        public void ShowToast(string msg, float duration, bool pickup = false)
         {
             if (_tooltipCanvas == null || _tooltipText == null || string.IsNullOrEmpty(msg)) return;
+            _pickupPrompt = pickup;
             _statusToastUntil = Time.unscaledTime + duration;
+            _tooltipCanvas.transform.localScale = Vector3.one * ToastScale;
             _tooltipCanvas.gameObject.SetActive(true);
             _tooltipText.text = msg;
             PositionToastInFrontOfHead();
+        }
+
+        internal void DismissPickupPrompt()
+        {
+            // A more recent polarity, error or audio notification owns the same canvas.
+            if (!_pickupPrompt) return;
+            _pickupPrompt = false;
+            _statusToastUntil = 0f;
+            _tooltipCanvas.gameObject.SetActive(false);
         }
 
         private void Update()
@@ -211,7 +229,7 @@ namespace Bai25.VR
             _tooltipCanvas.worldCamera = _rig != null ? _rig.RigCamera : Camera.main;
             RectTransform rt = go.GetComponent<RectTransform>();
             rt.sizeDelta = new Vector2(540f, 76f);
-            rt.localScale = Vector3.one * 0.00078f;
+            rt.localScale = Vector3.one * ToastScale;
 
             CreateBg(go.transform, new Color(0.07f, 0.12f, 0.16f, 0.80f));
             _tooltipText = CreateTxt("TipTxt", go.transform, string.Empty, 18, new Color(0.96f, 0.96f, 0.92f),

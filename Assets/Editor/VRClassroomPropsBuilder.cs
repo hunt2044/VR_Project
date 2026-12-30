@@ -223,7 +223,7 @@ namespace Bai25.Editor
                     "DÒNG ĐIỆN (I)\n\n" +
                     "I = U / R toàn mạch\nĐơn vị là ampe (A).\n\n" +
                     "Mắc ampe kế nối tiếp.\nNối chốt (+) về phía\ncực (+) của pin.\n\n" +
-                    "Đèn 12 Ω, biến trở 0 Ω\n   1,5 V → 0,13 A\n   3,0 V → 0,25 A\n   6,0 V → 0,50 A",
+                    "Giữ nguyên pin và\nbiến trở khi đổi\nvị trí ampe kế.\nSo sánh hai số đo.",
                 rightPageText:
                     "HIỆU ĐIỆN THẾ (U)\n\n" +
                     "Đơn vị là vôn (V).\n\n" +

@@ -145,6 +145,12 @@ namespace Bai25.Tests
             var bench = Object.FindAnyObjectByType<LabBenchController>();
             Assert.AreEqual(LessonStage.Stage1Guided, bench.Lesson.Stage);
             var notebook = Object.FindAnyObjectByType<VRWristNotebook>();
+            notebook.ShowContextualTooltip(eye.position + eye.forward, "Bảng đen");
+            var tooltip = GameObject.Find("VRContextualTooltip").transform;
+            float nearScale = tooltip.localScale.x;
+            notebook.ShowContextualTooltip(eye.position + eye.forward * 2f, "Bảng đen");
+            Assert.AreEqual(nearScale * 2f, tooltip.localScale.x, .00001f, "Maintain angular size at 2 m");
+            notebook.ShowContextualTooltip(Vector3.zero, string.Empty);
             yield return KeyPress(kb, Key.Tab);
             Assert.IsTrue(notebook.IsMenuOpen);
             yield return KeyPress(kb, Key.Tab);
@@ -179,6 +185,8 @@ namespace Bai25.Tests
             yield return null;
             yield return null;
             Assert.IsTrue(bench.IsInstalled(meter), "Release into A (1)");
+            Assert.IsTrue(tooltip.gameObject.activeSelf, "Releasing should preserve the newer polarity message");
+            Assert.Less(tooltip.localScale.x, nearScale * 1.5f, "Toasts must reset the distance-scaled tooltip");
             yield return Aim(rig, mouse, meter.GetComponentInChildren<Collider>().bounds.center);
             yield return KeyPress(kb, Key.E);
             Assert.AreEqual("Device inspector", Object.FindAnyObjectByType<QuestWorldHudAdapter>().ActiveDialog?.name);
@@ -212,6 +220,7 @@ namespace Bai25.Tests
             var sim = bench.Lesson;
             var items = Object.FindObjectsByType<InteractableObject>();
             var ray = rig.GetComponent<QuestHandRayInteractor>();
+            var notebook = Object.FindAnyObjectByType<VRWristNotebook>();
             var hud = Object.FindAnyObjectByType<QuestWorldHudAdapter>();
             var batteries = items.Where(o => o.DeviceKind == LabDeviceKind.Battery)
                 .OrderBy(o => o.GetComponent<BatteryItem>().Voltage).ToArray();
@@ -254,11 +263,14 @@ namespace Bai25.Tests
                 yield return null;
                 yield return null;
                 Assert.IsTrue(ray.IsHandlingDevice, "Grip " + item.name);
+                Assert.IsNotNull(GameObject.Find("VRContextualTooltip"), "Pickup prompt");
                 yield return Aim(rig, mouse, slot == null ? item.HomePosition : slot.position);
                 InputSystem.QueueStateEvent(kb, new KeyboardState());
                 yield return null;
                 yield return null;
                 Assert.IsFalse(ray.IsHandlingDevice);
+                notebook.ShowContextualTooltip(Vector3.zero, string.Empty);
+                Assert.IsNull(GameObject.Find("VRContextualTooltip"), "Placement must dismiss the pickup prompt");
                 Assert.AreEqual(slot != null, bench.IsInstalled(item), $"Release {item.name} at {slot}");
                 if (slot != null) Assert.Less(Vector3.Distance(item.transform.position, slot.position), .01f);
             }
@@ -313,9 +325,14 @@ namespace Bai25.Tests
             IEnumerator MeasureCurrent(int battery, ReportCellId cell, string reading)
             {
                 yield return SelectBattery(battery);
+                var bulb = bench.LampBulbTransform.GetComponent<Renderer>().sharedMaterial;
+                Assert.IsTrue(bulb.IsKeywordEnabled("_EMISSION"));
+                Assert.AreEqual(0f, bulb.GetColor("_EmissionColor").maxColorComponent);
                 yield return ToggleK();
+                Assert.Greater(bulb.GetColor("_EmissionColor").maxColorComponent, 0f);
                 yield return Record(cell, reading);
                 yield return ToggleK();
+                Assert.AreEqual(0f, bulb.GetColor("_EmissionColor").maxColorComponent);
             }
 
             yield return KeyPress(kb, Key.Digit2);
@@ -350,11 +367,27 @@ namespace Bai25.Tests
             yield return Record(ReportCellId.U_B_Lamp, "3,0");
 
             Assert.AreEqual(LessonStage.Stage3FaultFinding, sim.Stage);
+            void CheckDiagnosisPanel()
+            {
+                Canvas.ForceUpdateCanvases();
+                Assert.IsNull(hud.ActiveDialog, "Repairing the circuit must remain possible");
+                var eye = rig.RigCamera.transform;
+                foreach (string name in new[] { "FaultPanel", "Diag_0", "Diag_1", "Diag_2" })
+                {
+                    var rt = (RectTransform)GameObject.Find(name).transform;
+                    var center = rt.TransformPoint(rt.rect.center);
+                    Assert.Less(Vector3.Distance(eye.position, center), 1.5f, name);
+                    Assert.Greater(Vector3.Dot(center - eye.position, eye.forward), 0f, name);
+                }
+            }
+            CheckDiagnosisPanel();
+            yield return KeyPress(kb, Key.H);
+            CheckDiagnosisPanel();
             yield return OpenSheet();
             Assert.IsNull(GameObject.Find("Key_0"));
             Assert.IsNull(GameObject.Find("FaultPanel"));
             yield return Click("Đóng");
-            Assert.IsNotNull(GameObject.Find("FaultPanel"));
+            CheckDiagnosisPanel();
             for (int fault = 0; fault < 4; fault++)
             {
                 yield return Click("Diag_" + sim.GetCurrentFaultPreset().CorrectDiagnosisIndex);

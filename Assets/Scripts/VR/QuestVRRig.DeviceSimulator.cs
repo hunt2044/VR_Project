@@ -72,6 +72,28 @@ namespace Bai25.VR
             _simulator.mouseScrollTranslateSensitivity = 0.00025f;
             _simulator.mouseXTranslateSensitivity = _simulator.mouseYTranslateSensitivity = 0.001f;
             FindSimulatedDevices();
+            PrimeSimulatorCamera();
+        }
+
+        // On a cold Editor start the first camera render can lack room lighting.
+        // Prime just the simulated view, leaving the Game view and XR targets intact.
+        private void PrimeSimulatorCamera()
+        {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
+            var previous = _mainCamera.targetTexture;
+            var active = RenderTexture.active;
+            var preview = RenderTexture.GetTemporary(128, 80, 24);
+            try
+            {
+                _mainCamera.targetTexture = preview;
+                _mainCamera.Render();
+            }
+            finally
+            {
+                _mainCamera.targetTexture = previous;
+                RenderTexture.active = active;
+                RenderTexture.ReleaseTemporary(preview);
+            }
         }
 
         private bool DevicesReady => _head?.added == true && _left?.added == true && _right?.added == true;

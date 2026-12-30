@@ -137,6 +137,7 @@ namespace Bai25.UI
                 "Đổi cặp pin", () =>
                 {
                     if (_draftParams.VoltageBatteryIndexB == 1) _draftParams.VoltageBatteryIndexB = 2;
+                    else if (_draftParams.VoltageBatteryIndexA == 0) _draftParams.VoltageBatteryIndexA = 1;
                     else { _draftParams.VoltageBatteryIndexA = 0; _draftParams.VoltageBatteryIndexB = 1; }
                     RefreshParamRows(errText);
                 },
@@ -147,10 +148,10 @@ namespace Bai25.UI
                     RefreshParamRows(errText);
                 });
 
-            TMP_Text expected = _style.CreateText("ExpectedI", _contentArea, BuildExpectedCurrentsText(), 20, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.Center);
-            ChalkboardStyle.SetRect(expected.rectTransform, new Vector2(.01f, .255f), new Vector2(.99f, .35f));
-
             bool valid = _draftParams.Validate(out string err);
+            string notice = valid ? "Thang đo phù hợp. Hãy tự đọc kim và ghi kết quả vào phiếu." : "Kiểm tra lại thông số trước khi bắt đầu.";
+            TMP_Text status = _style.CreateText("ScaleStatus", _contentArea, notice, 20, ChalkboardStyle.ChalkWhite, TextAlignmentOptions.Center);
+            ChalkboardStyle.SetRect(status.rectTransform, new Vector2(.01f, .255f), new Vector2(.99f, .35f));
             errText.text = valid ? string.Empty : err;
 
             Button resetBtn = _style.CreateButton("ResetParamsBtn", _contentArea, "Khôi phục mặc định", ChalkboardStyle.AccentAmber, 21);
@@ -171,21 +172,6 @@ namespace Bai25.UI
                     errText.text = e;
                 }
             });
-        }
-
-        private string BuildExpectedCurrentsText()
-        {
-            var sb = new StringBuilder("I dự kiến (I = U / R):  ");
-            for (int i = 0; i < 3; i++)
-            {
-                decimal u = _draftParams.BatteryVolts[i];
-                decimal rawI = u / _draftParams.LampResistanceOhms;
-                decimal roundedI = CircuitMath.RoundCurrent(rawI);
-                string colorHex = rawI > _draftParams.AmmeterMaxAmps ? "#FF7A70" : "#6EEB9B";
-                if (i > 0) sb.Append("   |   ");
-                sb.Append($"U{i + 1}={LessonFormat.Volts(u)}V → <color={colorHex}>{LessonFormat.Amps(roundedI)} A</color>");
-            }
-            return sb.ToString();
         }
 
         private void BuildParamRow(
@@ -251,7 +237,9 @@ namespace Bai25.UI
         {
             var score = _sim.CalculateScore();
             int totalSec = Mathf.RoundToInt(score.ElapsedSeconds);
-            string praise = score.TotalScore >= 85 && _sim.RecordedValues.Count == 10 && _sim.FaultFixedCount == 4
+            string praise = _sim.FaultFixedCount < _sim.FaultPresets.Count
+                ? "Em đã bỏ qua mạch lỗi nên chưa được cộng điểm tự lực và tốc độ."
+                : score.TotalScore >= 85 && _sim.RecordedValues.Count == 10
                 ? "Xuất sắc! Em đã làm đủ hai bảng và sửa hết lỗi."
                 : score.TotalScore >= 60
                     ? "Khá tốt! Em đã nắm được cách đo I và U."
@@ -260,7 +248,7 @@ namespace Bai25.UI
             Open($"KẾT QUẢ BÀI 25: {score.TotalScore}/100 ĐIỂM  ({score.Stars}/3 sao)",
                 $"{praise}\n" +
                 $"• Điểm: Bảng {score.TableScore}/40 | Tìm lỗi {score.FaultScore}/24 | Trắc nghiệm {score.QuizScore}/18 | Gợi ý {score.NoHintBonus}/10 | Tốc độ {score.SpeedBonus}/8\n" +
-                $"• Thời gian: {totalSec / 60:00}:{totalSec % 60:00} | Số lần dùng gợi ý: {score.HintCount}\n" +
+                $"• Thời gian: {totalSec / 60:00}:{totalSec % 60:00} | Số gợi ý đã xem: {score.HintCount}\n" +
                 "Trong mạch nối tiếp, I như nhau tại mọi điểm. Khi K đóng, U nguồn = U đèn + U biến trở. Nếu biến trở ở 0 Ω thì U đèn = U nguồn.");
 
             TMP_Text detail = _style.CreateText("StepsList", _contentArea,

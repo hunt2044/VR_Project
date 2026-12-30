@@ -427,7 +427,7 @@ namespace Bai25.VR
             string prompt = "Đưa tới ô lắp và thả để đặt.";
             if (target.DeviceKind is LabDeviceKind.Ammeter or LabDeviceKind.Voltmeter)
                 prompt += FormatControls(" Bấm [R] để đảo cực.");
-            _wristNotebook?.ShowToast(prompt);
+            _wristNotebook?.ShowToast(prompt, 3f, pickup: true);
         }
 
         private void UpdateHeldLabObject(Ray ray)
@@ -460,6 +460,7 @@ namespace Bai25.VR
         {
             InteractableObject obj = _heldLab;
             _heldLab = null;
+            _wristNotebook?.DismissPickupPrompt();
             NotifyHeld(null);
 
             bool onTable = Physics.Raycast(ray, out RaycastHit hit, rayLength) &&

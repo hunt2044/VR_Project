@@ -18,6 +18,7 @@ namespace Bai25.VR
         private TMP_InputField _readingInput;
         private DeviceInspector _inspector;
         private Transform _lastDialog;
+        private bool _lastFaultPanel;
         private Transform _head;
         private QuestVRRig _rig;
         private UnityEngine.XR.TrackingOriginModeFlags? _lastOrigin;
@@ -56,15 +57,19 @@ namespace Bai25.VR
 
         private void PositionDialog()
         {
+            if (_lesson == null) return;
             Transform dialog = ActiveDialog;
             // OpenXR can supply its first head pose after the configuration card has opened.
             // Re-anchor it once on acquiring tracking, then keep it stationary as the head moves.
             var origin = _rig != null ? _rig.TrackedOrigin : null;
-            if (dialog == _lastDialog && origin == _lastOrigin) return;
+            bool faultPanel = dialog == null && _lesson.IsFindingFaults;
+            if (dialog == _lastDialog && origin == _lastOrigin && faultPanel == _lastFaultPanel) return;
             _lastOrigin = origin;
             _lastDialog = dialog;
+            _lastFaultPanel = faultPanel;
             _lesson.UpdateBenchControls(dialog != null);
-            if (dialog == null) PlaceAboveLabBench();
+            // Keep the diagnosis controls near the player without making them modal.
+            if (dialog == null && !faultPanel) PlaceAboveLabBench();
             else ToggleOrRecenter(_head);
         }
 
@@ -103,7 +108,8 @@ namespace Bai25.VR
                 hudCanvas.gameObject.SetActive(true);
             }
 
-            PlacePanel(head, hudCanvas.GetComponent<RectTransform>(), 1.45f, boardScale);
+            bool faultPanel = ActiveDialog == null && _lesson != null && _lesson.IsFindingFaults;
+            PlacePanel(head, hudCanvas.GetComponent<RectTransform>(), faultPanel ? 1.12f : 1.45f, boardScale);
         }
 
         internal static void PlacePanel(Transform head, RectTransform panel, float distance, float scale)

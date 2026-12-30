@@ -583,27 +583,18 @@ namespace Bai25.Lab
                 lampPointLight.enabled = brightness > 0.001f;
             }
 
-            if (lampBulbRenderer != null)
+            if (lampBulbRenderer == null) return;
+            if (_lampRuntimeMaterial == null)
             {
-                if (_lampRuntimeMaterial == null)
-                {
-                    _lampRuntimeMaterial = lampBulbRenderer.material;
-                }
-
-                if (_lampRuntimeMaterial != null)
-                {
-                    Color emission = new Color(1.0f, 0.85f, 0.35f) * (brightness * 3.2f);
-                    _lampRuntimeMaterial.SetColor("_EmissionColor", emission);
-                    if (brightness > 0.001f)
-                    {
-                        _lampRuntimeMaterial.EnableKeyword("_EMISSION");
-                    }
-                    else
-                    {
-                        _lampRuntimeMaterial.DisableKeyword("_EMISSION");
-                    }
-                }
+                _lampRuntimeMaterial = lampBulbRenderer.material;
+                if (_lampRuntimeMaterial == null) return;
+                // Use the same shader variant from the first frame. Black emission is off.
+                _lampRuntimeMaterial.EnableKeyword("_EMISSION");
             }
+            Color emission = brightness > 0.001f
+                ? new Color(1.0f, 0.85f, 0.35f) * (brightness * 3.2f)
+                : Color.black;
+            _lampRuntimeMaterial.SetColor("_EmissionColor", emission);
         }
     }
 }

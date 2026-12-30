@@ -44,12 +44,14 @@ namespace Bai25.Tests
             var p = sim.Params.Clone();
             p.LampResistanceOhms = 15m;
             Assert.IsTrue(sim.ApplyParameters(p, out string err), err);
+            // Check the parameterized question before the first run samples the quiz pool.
+            var question = LessonPresets.BuildQuiz(sim.Params, shuffle: false)[2];
+            StringAssert.Contains("0,10", question.Options[question.CorrectIndex]);
             Assert.IsTrue(sim.StartExperiment(0f, out err), err);
 
             var eval = sim.EvaluateBoard(MakeBoard(batteryIndex: 0, batteryVolts: 1.5m, ammeterPos1: true));
             Assert.IsTrue(eval.CanRecord);
             Assert.AreEqual(0.10m, eval.RoundedAmps);
-            Assert.IsTrue(sim.QuizQuestions[2].Options[2].Contains("0,10"));
         }
 
         [Test]
@@ -191,6 +193,7 @@ namespace Bai25.Tests
             }
 
             Assert.AreEqual(LessonStage.Stage3FaultFinding, sim.Stage);
+            Assert.IsFalse(sim.CommitCurrentMeasurement(out _), "The final reading cannot be committed again.");
 
             // Chặng 3: sửa 4 mạch hỏng
             for (int f = 0; f < 4; f++)
@@ -252,13 +255,151 @@ namespace Bai25.Tests
         {
             var sim = new Lesson25Simulation();
             sim.StartExperiment(0, out _);
-            sim.EvaluateBoard(MakeBoard(batteryVolts: 0m));
+            // A small positive current can legitimately round to 0,00 A.
+            var board = MakeBoard(batteryVolts: 0.1m);
+            board.RheostatOhms = 48m;
+            Assert.IsTrue(sim.EvaluateBoard(board).CanRecord);
+            Assert.AreEqual(0m, sim.LatestEvaluation.RecordValue);
             Assert.IsFalse(sim.CommitWithStudentReading(-0.01m, out _, out _, out _));
             Assert.IsTrue(sim.CommitWithStudentReading(0m, out _, out _, out _));
             sim.Replay(true);
             Assert.IsFalse(sim.CommitCurrentMeasurement(out _));
             Assert.IsEmpty(sim.RecordedValues);
             Assert.IsFalse(sim.TryGetSolutionForCell(ReportCellId.I_B0_Pos1, out _));
+        }
+
+        [Test]
+        public void ZeroSupply_DoesNotEarnMeasurementCredit()
+        {
+            var sim = new Lesson25Simulation();
+            sim.StartExperiment(0, out _);
+            Assert.AreEqual(MeasurementEligibilityReason.ZeroSupply, sim.EvaluateBoard(MakeBoard(batteryVolts: 0m)).Reason);
+            Assert.IsFalse(sim.CommitWithStudentReading(0m, out _, out _, out _));
+            sim.SkipToNextStage();
+            Assert.IsFalse(sim.EvaluateBoard(MakeBoard(batteryVolts: 0m, voltmeterSource: true)).CanRecord);
+            Assert.IsEmpty(sim.RecordedValues);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DuplicateVoltage_BlockedAcrossColumnsButSameCellCanBeUpdated(bool voltage)
+        {
+            var sim = new Lesson25Simulation();
+            sim.StartExperiment(0, out _);
+            sim.SkipToNextStage();
+            var board = MakeBoard(voltmeterSource: voltage);
+            sim.EvaluateBoard(board);
+            Assert.IsTrue(sim.CommitCurrentMeasurement(out _));
+            board.BatteryIndex = 1;
+            Assert.IsFalse(sim.EvaluateBoard(board).CanRecord);
+            board.BatteryVolts = 3m;
+            Assert.IsTrue(sim.EvaluateBoard(board).CanRecord);
+            Assert.IsTrue(sim.CommitCurrentMeasurement(out _));
+            board.BatteryVolts = 4m;
+            Assert.IsTrue(sim.EvaluateBoard(board).CanRecord);
+            Assert.IsTrue(sim.CommitCurrentMeasurement(out _));
+            Assert.AreEqual(2, sim.RecordedValues.Count);
+            Assert.AreEqual(voltage ? 4m : 0.33m,
+                sim.RecordedValues[voltage ? ReportCellId.U_B_Source : ReportCellId.I_B1_Pos1]);
+        }
+
+        [Test]
+        public void LampVoltage_DoesNotLockInAnUnmeasurableSource()
+        {
+            var sim = new Lesson25Simulation();
+            sim.StartExperiment(0, out _);
+            sim.SkipToNextStage();
+            var board = MakeBoard(batteryVolts: 9m, voltmeterLamp: true);
+            board.RheostatOhms = 12m;
+            Assert.AreEqual(MeasurementEligibilityReason.OverScale, sim.EvaluateBoard(board).Reason);
+            Assert.IsFalse(sim.CommitCurrentMeasurement(out _));
+            board.BatteryVolts = 6m;
+            Assert.IsTrue(sim.EvaluateBoard(board).CanRecord);
+        }
+
+        [Test]
+        public void ReopeningHint_IsFreeUntilTheNextFaultOrReplay()
+        {
+            var sim = new Lesson25Simulation();
+            sim.StartExperiment(0, out _);
+            sim.SkipToNextStage();
+            sim.SkipToNextStage();
+            sim.RegisterHintUsed(2);
+            sim.RegisterHintUsed(2);
+            Assert.AreEqual(3, sim.HintPenaltyPoints);
+            Assert.AreEqual(1, sim.HintCount);
+            sim.SkipCurrentFault();
+            sim.RegisterHintUsed(2);
+            Assert.AreEqual(6, sim.HintPenaltyPoints);
+            sim.Replay(true);
+            Assert.AreEqual(0, sim.HintPenaltyPoints);
+            sim.RegisterHintUsed(2);
+            Assert.AreEqual(3, sim.HintPenaltyPoints);
+        }
+
+        [Test]
+        public void SkippingRepairs_DoesNotAwardBonusesOrAllowEarlyQuizAnswers()
+        {
+            var sim = new Lesson25Simulation();
+            sim.StartExperiment(0, out _);
+            sim.SkipToNextStage();
+            sim.SkipToNextStage();
+            Assert.IsFalse(sim.AnswerCurrentQuiz(0, 1, out _, out _));
+            for (int i = 0; i < 4; i++) sim.SkipCurrentFault();
+            Assert.IsFalse(sim.AnswerCurrentQuiz(-1, 2, out _, out _));
+            Assert.AreEqual(0, sim.CurrentQuizIndex);
+            for (int i = 0; i < 3; i++)
+                Assert.IsTrue(sim.AnswerCurrentQuiz(sim.GetCurrentQuizQuestion().CorrectIndex, 3, out _, out _));
+            var score = sim.CalculateScore();
+            Assert.AreEqual(18, score.QuizScore);
+            Assert.AreEqual(0, score.SpeedBonus);
+            Assert.AreEqual(0, score.NoHintBonus);
+        }
+
+        [Test]
+        public void SourceVoltage_DoesNotRequireLampOrClosedCircuit()
+        {
+            var sim = new Lesson25Simulation();
+            sim.StartExperiment(0, out _);
+            sim.SkipToNextStage();
+            var board = MakeBoard(hasLamp: false, switchClosed: false, ammeterPos1: false, voltmeterSource: true);
+            board.HasJumperAtPos1 = false;
+            Assert.AreEqual(ReportCellId.U_A_Source, sim.EvaluateBoard(board).TargetCell);
+            Assert.IsTrue(sim.CommitWithStudentReading(1.5m, out _, out _, out _));
+            board.VoltmeterAtSource = false;
+            board.VoltmeterAtLamp = true;
+            Assert.AreEqual(MeasurementEligibilityReason.MissingLamp, sim.EvaluateBoard(board).Reason);
+            board.HasLamp = true;
+            Assert.AreEqual(MeasurementEligibilityReason.SwitchOpen, sim.EvaluateBoard(board).Reason);
+            Assert.IsFalse(sim.CommitCurrentMeasurement(out _));
+            Assert.AreEqual(1, sim.RecordedValues.Count);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void VoltagePair_RequiresSameSupplyInEitherOrder(bool sourceFirst)
+        {
+            var sim = new Lesson25Simulation();
+            sim.StartExperiment(0, out _);
+            sim.SkipToNextStage();
+            var board = MakeBoard(1, 3m, voltmeterSource: sourceFirst, voltmeterLamp: !sourceFirst);
+            board.RheostatOhms = 12m;
+            sim.EvaluateBoard(board);
+            Assert.IsTrue(sim.CommitCurrentMeasurement(out _));
+            board.VoltmeterAtSource = !sourceFirst;
+            board.VoltmeterAtLamp = sourceFirst;
+            board.BatteryVolts = 4m;
+            Assert.AreEqual(MeasurementEligibilityReason.DifferentConditions, sim.EvaluateBoard(board).Reason);
+            Assert.IsFalse(sim.CommitCurrentMeasurement(out _));
+            board.BatteryVolts = 3m;
+            Assert.IsTrue(sim.EvaluateBoard(board).CanRecord);
+            Assert.IsTrue(sim.CommitCurrentMeasurement(out _));
+            Assert.AreEqual(3m, sim.RecordedValues[ReportCellId.U_B_Source]);
+            Assert.AreEqual(1.5m, sim.RecordedValues[ReportCellId.U_B_Lamp]);
+            sim.Replay(true);
+            sim.SkipToNextStage();
+            board.BatteryVolts = 4m;
+            Assert.IsTrue(sim.EvaluateBoard(board).CanRecord);
         }
 
         [Test]

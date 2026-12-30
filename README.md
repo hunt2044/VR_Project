@@ -47,7 +47,9 @@ Chọn **Khôi phục mặc định** rồi **Bắt đầu thí nghiệm** để
 1. **Đo dòng điện với pin 1,5 V.** Lắp pin, đặt ampe kế vào A (1) và dây nối vào A (2). Đóng K, đợi kim ổn định rồi mở phiếu. Nhập `0,13` vào **Số đọc** và chọn **Ghi số đo**. Mở K, đổi chỗ ampe kế với dây nối rồi đo lần nữa.
 2. **Hoàn thành Bảng 25.1.** Chọn **Tiếp tục chặng 2**. Đo ở cả hai vị trí với pin 3 V rồi 6 V. Tháo vôn kế khi đo dòng điện.
 3. **Hoàn thành Bảng 25.2.** Với từng pin 1,5 V và 3 V, đặt vôn kế vào **V • NGUỒN** khi K mở và ghi số đo. Chuyển sang **V • ĐÈN**, nối đủ hai ô A, đóng K rồi ghi riêng số đo trên đèn.
-4. **Tìm lỗi và trắc nghiệm.** Khi phiếu đủ 10/10 ô, chọn nguyên nhân, sửa từng mạch rồi nhấn **Xác nhận sửa**. Trả lời ba câu hỏi để xem điểm, số sao, sơ đồ và lời giải từng bước. Có thể chơi lại hoặc đổi tham số.
+4. **Tìm lỗi và trắc nghiệm.** Khi phiếu đủ 10/10 ô, chọn nguyên nhân, sửa từng mạch rồi nhấn **Xác nhận sửa**. Trả lời ba câu hỏi ngẫu nhiên để xem điểm, số sao, sơ đồ và lời giải từng bước. Có thể chơi lại hoặc đổi tham số.
+
+Khi so sánh hai vị trí đặt ampe kế, hãy giữ nguyên điện áp pin và biến trở. Khi đo nguồn và đèn, hãy dùng cùng điện áp cho hai ô của mỗi cột. Nếu bỏ qua mạch lỗi, em sẽ không được cộng điểm tự lực và tốc độ.
 
 Trên Quest, dùng Trigger chọn từng chữ số và dấu phẩy trên bàn phím ảo. Nút **C** xóa số đang nhập. Nếu **Ghi số đo** bị mờ, hãy đọc thông báo trên phiếu và kiểm tra vị trí đồng hồ, chiều cực, dây nối và công tắc K.
 
@@ -70,7 +72,7 @@ Với pin 1,5 V, dòng điện tính được là 1,5 / 12 = 0,125 A. Đồng h�
 
 ## Project setup
 
-Use Unity **6000.6.7f1** as pinned in [ProjectVersion.txt](ProjectSettings/ProjectVersion.txt). Install Git LFS and the build modules for your target. From a terminal, run the following commands for a fresh checkout.
+Use the Unity Editor version pinned in [ProjectVersion.txt](ProjectSettings/ProjectVersion.txt). Install Git LFS and the build modules for your target. From a terminal, run the following commands for a fresh checkout.
 
 ```sh
 git lfs install
@@ -81,17 +83,27 @@ git lfs pull
 
 Add the project folder in Unity Hub and open **Assets → Scenes → LabLesson25.unity**. The saved scene is ready to play. **Tools → Build Lab Scene** regenerates and overwrites it.
 
+### Build profiles
+
+Open **File → Build Profiles**, select a [profile](Assets/Settings/Build%20Profiles/) and click **Switch Profile**. Wait for the platform switch to finish, then select **Build** or **Build And Run**. All profiles use the shared scene list with only `Assets/Scenes/LabLesson25.unity` enabled. Choose separate output locations for release and development builds.
+
+| Profile | Purpose | Suggested output |
+| --- | --- | --- |
+| Web - Desktop - Release | Browser release with uncompressed files for static hosting | `Builds/WebGL-Release/` |
+| Web - Desktop - Development | Browser debugging | `Builds/WebGL-Development/` |
+| Meta Quest | Android ARM64 APK with OpenXR | `Builds/Quest/Bai25_MetaQuest.apk` |
+
 ### WebGL
 
-Install **Web Build Support**. Choose **Tools → Build WebGL (Builds/WebGL)**. This replaces the previous output in `Builds/WebGL`. From the project root, serve the files over HTTP and open [the local player](http://127.0.0.1:8000/).
+Install **Web Build Support** and build the Release profile. From the project root, serve the files over HTTP and open [the local player](http://127.0.0.1:8000/). For a debug build, change the directory to `Builds/WebGL-Development`.
 
 ```sh
-python3 -m http.server 8000 --bind 127.0.0.1 --directory Builds/WebGL
+python3 -m http.server 8000 --bind 127.0.0.1 --directory Builds/WebGL-Release
 ```
 
 ### Meta Quest
 
-Install **Android Build Support** with the Android SDK, NDK and OpenJDK. Select **Tools → VR → Build Meta Quest APK (Builds/Quest/Bai25_MetaQuest.apk)**. The build uses OpenXR and ARM64.
+Install **Android Build Support** with the Android SDK, NDK and OpenJDK. Build the **Meta Quest** profile and save the APK at the path above.
 
 To test on a headset, enable Developer Mode, connect over USB and approve USB debugging in the headset. With Android platform tools on your PATH, check that the intended headset is listed as `device` and install the APK from the project root.
 
@@ -106,18 +118,11 @@ Launch the installed app from the headset's app library. The Editor preview work
 
 Run **Window → General → Test Runner → EditMode → Bai25.Tests**. The [project tests](Assets/Tests/) cover the circuit, board geometry, panel placement and a complete XR Device Simulator run. [DeviceSimulatorTests](Assets/Tests/DeviceSimulatorTests.cs) uses Input System events to operate the simulated controllers. Disconnect any active headset before running this fixture. A real headset takes priority.
 
-The following results are from the 29 December 2026 submission build (`de0583e`) tested in isolated copies with Unity **6000.6.4f1**. See the [release notes](https://github.com/hunt2044/VR_Project/releases/latest) for checks on the latest build.
-
-| Target | Observed result |
-| --- | --- |
-| Unity Editor | 39/39 tests passed, including the return to desktop controls after simulation. |
-| Chromium WebGL 2 | All 10 readings, four repairs and three answers were correct. The recorded run took 10 min 25 s and scored 92/100, outside the eight-minute speed bonus. Confirmed the lamp reading was blocked with K open and replay reset the sheet. Rendering used SwiftShader. |
-| XR Device Simulator | Entered all ten readings on the VR keypad, repaired four faults, answered three questions, scored 100/100 and verified replay. |
-| Android APK | Build, signature and package checks passed. Physical Quest tracking, controls and performance remain unverified. |
+See the [latest release](https://github.com/hunt2044/VR_Project/releases/latest) for the tested Unity source archive, browser player, APK, checksums and platform-specific results. Verify tracking, controller bindings and frame rate on a physical Quest separately.
 
 ## Source and references
 
 - [LabPlatform](Assets/Scripts/Player/LabPlatform.cs) selects the active controls. [Interaction](Assets/Scripts/Interaction/) and [VR](Assets/Scripts/VR/) handle input and classroom objects.
 - [Lab](Assets/Scripts/Lab/) contains circuit and scoring rules. [UI](Assets/Scripts/UI/) handles the report, device inspector and lesson dialogs.
-- [WebGL build tools](Assets/Editor/WebBuildConfigurator.cs) and [Quest build tools](Assets/Editor/QuestVRBuildConfigurator.cs) share the saved lesson scene.
+- [Build profiles](#build-profiles) select the target. [Web storage sync](Assets/Editor/WebStorageSync.cs) enables browser persistence in Unity’s default Web template. The [XR Device Simulator menu](Assets/Editor/XRDeviceSimulatorMenu.cs) controls Editor play mode.
 - [Contributor guide](AGENTS.md) · [Circuit design](Docs/AdjustableCircuit.md) · [Change log](docs/change.md) · [Issue notes](docs/ISSUES.md) · [Credits and licenses](docs/CREDITS.md)

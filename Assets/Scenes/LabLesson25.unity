@@ -11362,7 +11362,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "D\xD2NG \u0110I\u1EC6N (I)\n\nI = U / R to\xE0n m\u1EA1ch\n\u0110\u01A1n v\u1ECB l\xE0 ampe (A).\n\nM\u1EAFc ampe k\u1EBF n\u1ED1i ti\u1EBFp.\nN\u1ED1i ch\u1ED1t (+) v\u1EC1 ph\xEDa\nc\u1EF1c (+) c\u1EE7a pin.\n\n\u0110\xE8n 12 \u03A9, bi\u1EBFn tr\u1EDF 0 \u03A9\n   1,5 V \u2192 0,13 A\n   3,0 V \u2192 0,25 A\n   6,0 V \u2192 0,50 A"
+  m_text: "D\xD2NG \u0110I\u1EC6N (I)\n\nI = U / R to\xE0n m\u1EA1ch\n\u0110\u01A1n v\u1ECB l\xE0 ampe (A).\n\nM\u1EAFc ampe k\u1EBF n\u1ED1i ti\u1EBFp.\nN\u1ED1i ch\u1ED1t (+) v\u1EC1 ph\xEDa\nc\u1EF1c (+) c\u1EE7a pin.\n\nGi\u1EEF nguy\xEAn pin v\xE0\nbi\u1EBFn tr\u1EDF khi \u0111\u1ED5i\nv\u1ECB tr\xED ampe k\u1EBF.\nSo s\xE1nh hai s\u1ED1 \u0111o."
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}

@@ -10,7 +10,8 @@ namespace Bai25.Lab
             int quizCorrectCount,
             int hintPenaltyPoints,
             int hintCount,
-            float elapsedSeconds)
+            float elapsedSeconds,
+            bool skippedFault = false)
         {
             float elapsed = Math.Max(0f, elapsedSeconds);
             return new LessonScoreBreakdown
@@ -18,8 +19,8 @@ namespace Bai25.Lab
                 TableScore = Math.Min(10, recordedCount) * 4,
                 FaultScore = Math.Min(4, faultFixedCount) * 6,
                 QuizScore = Math.Min(3, quizCorrectCount) * 6,
-                NoHintBonus = Math.Max(0, 10 - hintPenaltyPoints),
-                SpeedBonus = elapsed <= 480f ? 8 : 0,
+                NoHintBonus = skippedFault ? 0 : Math.Max(0, 10 - hintPenaltyPoints),
+                SpeedBonus = !skippedFault && elapsed <= 480f ? 8 : 0,
                 ElapsedSeconds = elapsed,
                 HintCount = hintCount
             };

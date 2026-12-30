@@ -61,7 +61,9 @@ namespace Bai25.VR
         {
             if (_highlighted == on) return;
             _highlighted = on;
-            if (propKind == ClassroomPropKind.BlackboardDrawSurface) return;
+            // The pointer and action prompt already identify the chalkboard tools.
+            // Keep the felt and wood lit by the room, even when the lights are off.
+            if (propKind is ClassroomPropKind.BlackboardDrawSurface or ClassroomPropKind.BlackboardEraser) return;
             if (_renderers == null || _renderers.Length == 0) CacheRenderers();
 
             for (int i = 0; i < _renderers.Length; i++)

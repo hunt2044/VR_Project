@@ -45,7 +45,6 @@ namespace Bai25.Editor
             }
 
             EnsureFolders();
-            WebBuildConfigurator.ConfigureUrpAssetsAndQualityLevels();
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");

@@ -177,12 +177,13 @@ namespace Bai25.UI
         }
 
         internal LessonReportSheet Report => _sheet;
+        internal bool IsFindingFaults => _sim.Stage == LessonStage.Stage3FaultFinding;
         internal Transform ActiveDialog => _sheet.IsOpen ? _sheet.Root : _modals.IsOpen ? _modals.Root : null;
 
         // The XR canvas moves with a dialog. Only show the bench controls at the bench.
         internal void UpdateBenchControls(bool dialogOpen)
         {
-            _faultPanel.SetActive(!dialogOpen && _sim.Stage == LessonStage.Stage3FaultFinding);
+            _faultPanel.SetActive(!dialogOpen && IsFindingFaults);
             _reportButton.gameObject.SetActive(!dialogOpen && CanViewReport);
         }
 
@@ -367,8 +368,10 @@ namespace Bai25.UI
         private void OnHintClicked()
         {
             _currentHintLevel = (_currentHintLevel % 3) + 1;
+            int before = _sim.HintPenaltyPoints;
             _sim.RegisterHintUsed(_currentHintLevel);
-            string cost = _currentHintLevel == 1 ? " (miễn phí)" : " (−3 điểm)";
+            int deducted = _sim.HintPenaltyPoints - before;
+            string cost = deducted == 0 ? " (miễn phí)" : $" (−{deducted} điểm)";
             if (_hintText == null) return;
 
             if (_sim.Stage == LessonStage.Stage3FaultFinding)
@@ -393,7 +396,7 @@ namespace Bai25.UI
         {
             if (_diagnosisFeedback != null)
             {
-                _diagnosisFeedback.text = "Chọn đúng nguyên nhân trước khi xác nhận.";
+                _diagnosisFeedback.text = "Chọn nguyên nhân. Bỏ qua sẽ mất điểm thưởng.";
                 _diagnosisFeedback.color = ChalkboardStyle.ChalkWarn;
             }
 
@@ -506,8 +509,8 @@ namespace Bai25.UI
                 ChalkboardStyle.SetRect(_diagnosisBtns[i].GetComponent<RectTransform>(), new Vector2(xMin, 0f), new Vector2(xMin + 0.32f, 0.52f));
                 TMP_Text label = _diagnosisBtns[i].GetComponentInChildren<TMP_Text>();
                 label.enableAutoSizing = true;
-                label.fontSizeMin = 8;
-                label.fontSizeMax = 10.5f;
+                label.fontSizeMin = QuestControls ? 11f : 8f;
+                label.fontSizeMax = QuestControls ? 15f : 10.5f;
             }
         }
 

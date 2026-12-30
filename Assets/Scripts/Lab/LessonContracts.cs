@@ -47,7 +47,8 @@ namespace Bai25.Lab
         WrongBatteryForStage1 = 7,
         VoltageBatteryNotSelected = 8,
         ReversedPolarity = 9,
-        DifferentConditions = 10
+        DifferentConditions = 10,
+        ZeroSupply = 11
     }
 
     [Serializable]
@@ -222,8 +223,8 @@ namespace Bai25.Lab
         public int TableScore;      // Max 40 (4 * 10 ô)
         public int FaultScore;      // Max 24 (6 * 4 mạch)
         public int QuizScore;       // Max 18 (6 * 3 câu)
-        public int NoHintBonus;     // Max 10 (mức 1 không trừ; mức 2/3 trừ 3 điểm/lần)
-        public int SpeedBonus;      // 8 nếu < 8 phút
+        public int NoHintBonus;     // Up to 10 for distinct hints, only if no fault was skipped.
+        public int SpeedBonus;      // 8 for finishing within 8 minutes without skipping faults.
         public float ElapsedSeconds;
         public int HintCount;
         public int TotalScore => TableScore + FaultScore + QuizScore + NoHintBonus + SpeedBonus;

@@ -61,6 +61,7 @@ namespace Bai25.Tests
                 Assert.AreEqual(quest, platform.transform.Find("CameraOffset") != null);
                 Assert.AreEqual(quest, hud.transform.Find("ReportOverlay/VR_Numpad") != null);
                 Assert.IsTrue(platform.GetComponent<VRClassroomProps>().enabled);
+                CheckEraserHighlight();
                 Assert.AreEqual(LessonStage.ConfigureParams, Object.FindAnyObjectByType<LabBenchController>().Lesson.Stage);
                 Assert.IsNotNull(GameObject.Find("StartExpBtn"));
                 Assert.IsNull(GameObject.Find("Prop_LabBenchCover"));
@@ -76,6 +77,21 @@ namespace Bai25.Tests
             {
                 LabPlatform.UseDeviceSimulator = devices;
             }
+        }
+
+        private static void CheckEraserHighlight()
+        {
+            var eraser = GameObject.Find("Prop_BlackboardEraser").GetComponent<VRPropInteractable>();
+            var parts = eraser.GetComponentsInChildren<Renderer>();
+            Assert.IsNotEmpty(parts);
+            eraser.SetHighlighted(true);
+            foreach (var part in parts)
+            {
+                var material = part.sharedMaterial;
+                Assert.IsFalse(material.IsKeywordEnabled("_EMISSION"), part.name);
+                Assert.AreEqual(0f, material.GetColor("_EmissionColor").maxColorComponent, part.name);
+            }
+            eraser.SetHighlighted(false);
         }
 
         private static void CheckPanelClearance(QuestWorldHudAdapter adapter, Transform head)

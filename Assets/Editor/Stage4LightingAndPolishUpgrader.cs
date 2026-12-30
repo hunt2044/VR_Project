@@ -17,7 +17,6 @@ namespace Bai25.Editor
         [MenuItem("Tools/Apply Stage 4 Lighting & Graphics Polish")]
         public static void ApplyStage4()
         {
-            WebBuildConfigurator.ConfigureUrpAssetsAndQualityLevels();
             VolumeProfile profile = RebuildVolumeProfile();
             PolishMaterials();
 

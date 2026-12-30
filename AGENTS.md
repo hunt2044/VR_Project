@@ -2,15 +2,15 @@
 
 ## Project scope
 
-This Unity project teaches Lesson 25 from Grade 8 Natural Science (Kết nối tri thức). Students use a board with built-in connections to measure current and voltage in a circuit with one lamp. The primary demo targets WebGL with keyboard and mouse. The planned Meta Quest version uses controllers and shares the experiment and report logic.
+This Unity project teaches Lesson 25 from Grade 8 Natural Science (Kết nối tri thức). Students use a board with built-in connections to measure current and voltage in a circuit with one lamp. The primary demo targets WebGL with keyboard and mouse. The Meta Quest version uses controllers and shares the experiment and report logic.
 
 Keep student-facing text in Vietnamese, including prompts, errors, meter labels, and report controls. Use English for code identifiers, contributor documentation, and Git commit subjects. Preserve Vietnamese decimal separators in student-facing readings.
 
 ## Editor setup and entry points
 
-- Use Unity 6.6 (`6000.6.7f1`) and add Web Build Support for WebGL work. Check `ProjectSettings/ProjectVersion.txt`, `Packages/manifest.json`, `Packages/packages-lock.json`, and `git status --short` before changing versions, packages, or build settings. The current stack uses URP, Input System, uGUI with TextMesh Pro (`NotoSans-Regular SDF` global fallback), and Unity Test Framework.
+- Use the Unity 6.6 version pinned in `ProjectSettings/ProjectVersion.txt` and add Web Build Support for WebGL work. Check `ProjectSettings/ProjectVersion.txt`, `Packages/manifest.json`, `Packages/packages-lock.json`, and `git status --short` before changing versions, packages, or build settings. The current stack uses URP, Input System, uGUI with TextMesh Pro (`NotoSans-Regular SDF` global fallback), and Unity Test Framework.
 - Run `git lfs install` once per clone and `git lfs pull` if binary assets have not been hydrated.
-- Open `Assets/Scenes/LabLesson25.unity` and enter Play Mode. This is the enabled scene in `ProjectSettings/EditorBuildSettings.asset`. Use the checked-in scene for normal development. `Assets/Scenes/SampleScene.unity` is the template scene.
+- Open `Assets/Scenes/LabLesson25.unity` and enter Play Mode. This is the enabled scene in `ProjectSettings/EditorBuildSettings.asset`. Use the checked-in scene for normal development.
 - In the prototype, click the Game view or Web canvas to lock the cursor, use the mouse to look, use WASD to move, and use Shift to sprint. Aim at the battery, switch, or blackboard and press E to use it. Hold and release the left mouse button to move a holdable object. Esc releases the cursor. F3 toggles the statistics panel and F4 cycles quality levels.
 - Select a battery explicitly before checking readings. The checked-in scene shows a battery at the slot, while the active battery field is initialized by interaction at runtime.
 
@@ -23,7 +23,7 @@ Keep student-facing text in Vietnamese, including prompts, errors, meter labels,
 | `Assets/Scripts/Player/` | `FirstPersonController` handles keyboard movement, mouse look, and cursor locking (`Tab` / `Esc`). |
 | `Assets/Scripts/UI/` | `LessonHUDController`, `LessonModals`, `LessonReportTables`, `ChalkboardStyle` render the chalkboard HUD, reading input, tables, and popups. `CrosshairHUD`, `DeviceInspector`, and `FpsCounterHUD` handle prompts, inspection, and diagnostics (`F3`/`F4`). |
 | `Assets/Scripts/Visuals/` & `Assets/Scripts/Audio/` | `LabVisualEffects` renders lamp halo, slot pads, 3D guide arrow, error flash, and punch scale. `LabAudioFeedback` synthesizes procedural click/chime/error audio (`M` to mute). |
-| `Assets/Editor/` | `SceneBuilder`, `Stage1ClassroomUpgrader`, `Stage4LightingAndPolishUpgrader`, `VietnameseFontSetup`, procedural factories, and `WebBuildConfigurator`. |
+| `Assets/Editor/` | `SceneBuilder`, `Stage1ClassroomUpgrader`, `Stage4LightingAndPolishUpgrader`, `VietnameseFontSetup`, procedural factories, `WebStorageSync`, and `XRDeviceSimulatorMenu`. |
 | `Assets/Scenes/`, `Assets/Settings/`, `Assets/Resources/` | Lab scene, baked lighting, URP/volume settings, and runtime-loaded circuit diagram posters. |
 | `Assets/Tests/` | `Bai25.Tests` is the Editor-only NUnit test assembly (`BoardGeometryTests`, `CircuitMathTests`, `Lesson25SimulationTests`). |
 
@@ -44,8 +44,8 @@ Table 25.1 requires measurements at both ammeter positions. Connect the ammeter 
 - Use an ideal 12 Ω lamp and compute current as voltage divided by resistance. Round current to 0.01 A and voltage to 0.1 V, with midpoint values rounded away from zero. The 1.5 V case yields 0.125 A before rounding and 0.13 A on the display. Use the unrounded current for brightness. The ammeter scale ends at 0.50 A and the voltmeter scale ends at 6.0 V.
 - Enable **Ghi số đo** only for a valid measurement. Store the value in the active cell, preserve recorded cells when the battery changes, and replace only the matching cell on a repeat measurement. Treat “no valid reading” as a separate state from a displayed zero.
 - Reject the wrong slot, reversed terminals, and occupied slots. Require K to be open before moving instruments. Report missing equipment and unmet measurement conditions in Vietnamese.
-- The current board has one snap target per instrument type. Current and lamp brightness depend on the selected battery and K, and the voltmeter displays source voltage. The remaining lesson work includes the second ammeter position, separate voltage points, placement and circuit validation, and recording and reviewing Tables 25.1 and 25.2.
-- Quest integration remains planned. OpenXR, XR Interaction Toolkit, a Quest rig, and an Android build profile are absent from the tracked project.
+- Use the two ammeter positions and the independent source and lamp voltage slots. Keep the same supply and rheostat setting for paired current readings. Match supply voltages for each source and lamp pair. Students must select a nonzero supply.
+- The shared lesson supports Web and Meta Quest. Use XR Device Simulator for Editor checks and verify tracking and performance separately on hardware.
 
 ## Ownership and integration
 
@@ -61,11 +61,11 @@ The planned integration uses shared types in `GameContracts.cs`. B sends `BoardS
 
 ## Scene and build workflow
 
-- **Tools > Build Lab Scene** regenerates and saves `LabLesson25.unity`, bakes lighting, and updates the build scene list. Run it only for deliberate regeneration, then review the scene, settings, generated assets, and their `.meta` files together.
+- **Tools > Build Lab Scene** regenerates and saves `LabLesson25.unity` and updates the build scene list. Run it only for deliberate regeneration, then review the scene, settings, generated assets, and their `.meta` files together.
 - **Tools > Bake Lab Lighting** rebakes the open scene. Confirm that the intended lab scene is active before running it.
-- **Tools > Configure WebGL Build Profile** switches the build target to WebGL and updates the scene list, quality settings, URP assets, and player options. It uses the `Web Low` and `Web High` quality levels.
-- **Tools > Build WebGL (Builds/WebGL)** applies the WebGL configuration, replaces the existing `Builds/WebGL` directory, and writes a new player there. Check the Unity Console and build report for the result and output size. Run the output from a local HTTP server or use Unity's Build and Run to test the browser experience.
-- Keep platform behavior behind input and presentation boundaries so Web and future Quest builds can use the same measurement and report rules. Label platform performance numbers as measured results only when the target device or browser has been tested.
+- **File > Build Profiles** is the build entry point. Select `Web - Desktop - Release`, `Web - Desktop - Development` or `Meta Quest`, choose **Switch Profile**, then **Build** or **Build And Run**. Keep only `LabLesson25.unity` enabled in the shared scene list. See [build profiles](README.md#build-profiles) for output paths.
+- Use separate Web output folders. Serve Web builds over HTTP. **Tools > VR > XR Device Simulator** only affects Play Mode.
+- Keep platform behavior behind input and presentation boundaries so Web and Quest builds can use the same measurement and report rules. Label platform performance numbers as measured results only when the target device or browser has been tested.
 
 ## Verification
 
