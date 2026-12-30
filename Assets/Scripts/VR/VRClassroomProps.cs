@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Bai25.Audio;
 using Bai25.Lab;
 using UnityEngine;
 
@@ -11,9 +12,13 @@ namespace Bai25.VR
         private LabBenchController _bench;
         private AudioSource _sfx;
         private AudioSource _fanHumSource;
+        private AudioSource _chalkSource;
         private AudioClip _chimeClip;
         private AudioClip _clickClip;
         private AudioClip _scoreClip;
+        private AudioClip _eraseClip;
+        private float _chalkActiveTimer;
+        private float _chalkTargetVol;
 
         // Animated scene references
         private Transform _fanBlades;
@@ -93,12 +98,20 @@ namespace Bai25.VR
             _chimeClip = MakeSchoolChimeClip();
             _clickClip = MakeClickClip(580f, 0.045f);
             _scoreClip = MakeClickClip(880f, 0.14f);
+            _eraseClip = MakeEraserSwooshClip();
 
             _fanHumSource = gameObject.AddComponent<AudioSource>();
             _fanHumSource.clip = MakeFanHumClip();
             _fanHumSource.loop = true;
             _fanHumSource.volume = 0f;
             _fanHumSource.Play();
+
+            _chalkSource = gameObject.AddComponent<AudioSource>();
+            _chalkSource.clip = MakeChalkScrapeClip();
+            _chalkSource.loop = true;
+            _chalkSource.spatialBlend = 0f;
+            _chalkSource.volume = 0f;
+            _chalkSource.Play();
 
             BindSceneProps();
             InitDrawableBlackboard();
@@ -114,11 +127,17 @@ namespace Bai25.VR
             if (_chimeClip != null) Destroy(_chimeClip);
             if (_clickClip != null) Destroy(_clickClip);
             if (_scoreClip != null) Destroy(_scoreClip);
+            if (_eraseClip != null) Destroy(_eraseClip);
             if (_fanHumSource != null && _fanHumSource.clip != null) Destroy(_fanHumSource.clip);
+            if (_chalkSource != null && _chalkSource.clip != null) Destroy(_chalkSource.clip);
         }
 
         internal bool HasChalkStroke => _lastChalkPixel.HasValue;
-        public void EndChalkStroke() => _lastChalkPixel = null;
+        public void EndChalkStroke()
+        {
+            _lastChalkPixel = null;
+            _chalkActiveTimer = 0f;
+        }
 
         public void PauseInteractions()
         {
@@ -129,7 +148,7 @@ namespace Bai25.VR
 
         private void OnLessonStageChanged()
         {
-            if (_bench.Lesson.Stage == LessonStage.Stage1Guided && _chimeClip != null)
+            if (_bench.Lesson.Stage == LessonStage.Stage1Guided && _chimeClip != null && !LabAudioFeedback.IsMuted)
                 _sfx.PlayOneShot(_chimeClip, 0.65f);
             ApplyLightingState();
         }
@@ -224,10 +243,20 @@ namespace Bai25.VR
         {
             float dt = Time.deltaTime;
             UpdateFanPhysics(dt);
+            UpdateChalkAudio(dt);
             UpdateSwitchAndBlinds(dt);
             UpdateDeskLampAndBox(dt);
             UpdateGlobe(dt);
             UpdatePaperBall(dt);
+        }
+
+        private void UpdateChalkAudio(float dt)
+        {
+            if (_chalkSource == null) return;
+            if (_chalkActiveTimer > 0f) _chalkActiveTimer = Mathf.Max(0f, _chalkActiveTimer - dt);
+            float target = (!LabAudioFeedback.IsMuted && _chalkActiveTimer > 0f) ? _chalkTargetVol : 0f;
+            float rate = target > _chalkSource.volume ? 2.6f : 1.8f;
+            _chalkSource.volume = Mathf.MoveTowards(_chalkSource.volume, target, dt * rate);
         }
 
         private void UpdateFanPhysics(float dt)
@@ -248,7 +277,7 @@ namespace Bai25.VR
             if (_fanHumSource != null)
             {
                 float norm = _fanCurrentDegPerSec / 410f;
-                _fanHumSource.volume = norm * 0.09f;
+                _fanHumSource.volume = LabAudioFeedback.IsMuted ? 0f : norm * 0.09f;
                 _fanHumSource.pitch = 0.75f + norm * 0.55f;
             }
         }
@@ -329,7 +358,7 @@ namespace Bai25.VR
             {
                 _paperFlying = false;
                 _trashScore++;
-                if (_scoreClip != null && _sfx != null) _sfx.PlayOneShot(_scoreClip, 0.65f);
+                if (!LabAudioFeedback.IsMuted && _scoreClip != null && _sfx != null) _sfx.PlayOneShot(_scoreClip, 0.65f);
                 _paperBall.transform.position = _paperStartPos;
                 Notify($"Trúng thùng rác! Tổng số lần ném trúng: {_trashScore}.");
             }
@@ -490,6 +519,13 @@ namespace Bai25.VR
             StampChalkDot(x1, y1);
             _lastChalkPixel = current;
             _chalkTex.Apply();
+
+            if (_chalkSource != null)
+            {
+                _chalkActiveTimer = 0.095f;
+                _chalkTargetVol = Mathf.Clamp(0.09f + steps * 0.011f, 0.09f, 0.21f);
+                _chalkSource.pitch = Mathf.Clamp(0.92f + steps * 0.014f, 0.90f, 1.18f);
+            }
         }
 
         private void StampChalkDot(int cx, int cy)
@@ -510,6 +546,8 @@ namespace Bai25.VR
         private void ClearChalkboard()
         {
             EndChalkStroke();
+            if (!LabAudioFeedback.IsMuted && _eraseClip != null && _sfx != null)
+                _sfx.PlayOneShot(_eraseClip, 0.42f);
             if (_chalkTex == null || _chalkCleanPixels == null) return;
             _chalkTex.SetPixels32(_chalkCleanPixels);
             _chalkTex.Apply();
@@ -527,7 +565,7 @@ namespace Bai25.VR
 
         private void PlayClick()
         {
-            if (_clickClip != null && _sfx != null) _sfx.PlayOneShot(_clickClip, 0.55f);
+            if (!LabAudioFeedback.IsMuted && _clickClip != null && _sfx != null) _sfx.PlayOneShot(_clickClip, 0.55f);
         }
 
         private void Notify(string msg) => PropFeedback?.Invoke(msg);
@@ -583,6 +621,56 @@ namespace Bai25.VR
                 data[i] = Mathf.Sin(2f * Mathf.PI * hz * ((float)i / sr)) * (1f - t) * 0.35f;
             }
             AudioClip clip = AudioClip.Create("Sfx_PropClick", n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip MakeChalkScrapeClip()
+        {
+            const int sr = 22050;
+            int n = sr * 2;
+            var data = new float[n];
+            var rng = new System.Random(73);
+            float lpFast = 0f, lpSlow = 0f, lpGrit = 0f;
+
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                // Band-pass granular slate friction (~1.6–4.5 kHz) with light porous chalk grit
+                lpFast = lpFast * 0.42f + white * 0.58f;
+                lpSlow = lpSlow * 0.84f + white * 0.16f;
+                float band = lpFast - lpSlow;
+                lpGrit = lpGrit * 0.91f + white * 0.09f;
+
+                float grain = 0.72f + 0.28f * Mathf.Sin(2f * Mathf.PI * 11.5f * t + Mathf.Sin(2f * Mathf.PI * 3.5f * t));
+                float squeak = Mathf.Sin(2f * Mathf.PI * 2650f * t) * 0.06f * Mathf.Max(0f, Mathf.Sin(2f * Mathf.PI * 2.5f * t));
+                data[i] = (band * 0.78f + lpGrit * 0.22f + squeak) * grain * 0.65f;
+            }
+
+            AudioClip clip = AudioClip.Create("Sfx_ChalkScrape", n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip MakeEraserSwooshClip()
+        {
+            const int sr = 22050;
+            int n = Mathf.RoundToInt(sr * 0.28f);
+            var data = new float[n];
+            var rng = new System.Random(91);
+            float lp = 0f;
+
+            for (int i = 0; i < n; i++)
+            {
+                float u = i / (float)n;
+                float env = Mathf.Sin(u * Mathf.PI) * (0.65f + 0.35f * Mathf.Sin(u * Mathf.PI * 3f));
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp = lp * 0.78f + white * 0.22f;
+                data[i] = lp * env * 0.55f;
+            }
+
+            AudioClip clip = AudioClip.Create("Sfx_EraserSwoosh", n, 1, sr, false);
             clip.SetData(data, 0);
             return clip;
         }

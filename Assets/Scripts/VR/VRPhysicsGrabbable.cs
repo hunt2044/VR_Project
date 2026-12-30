@@ -186,6 +186,7 @@ namespace Bai25.VR
 
         private void OnCollisionEnter(Collision col)
         {
+            if (Bai25.Audio.LabAudioFeedback.IsMuted) return;
             if (Time.unscaledTime - _lastThudTime < 0.14f) return;
             float speed = col.relativeVelocity.magnitude;
             if (speed < 0.7f || _thudSource == null || _sharedThudClip == null) return;

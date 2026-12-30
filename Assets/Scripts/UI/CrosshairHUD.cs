@@ -62,6 +62,11 @@ namespace Bai25.UI
                 var sfx = bench.gameObject.AddComponent<Bai25.Audio.LabAudioFeedback>();
                 sfx.Initialize(bench, interactor);
             }
+            if (bench != null && bench.GetComponent<Bai25.Audio.LabAmbientAudio>() == null)
+            {
+                var amb = bench.gameObject.AddComponent<Bai25.Audio.LabAmbientAudio>();
+                amb.Initialize(platform != null ? platform.GetComponent<CharacterController>() : null);
+            }
         }
 
         private void ApplyWorldContrast(Transform bench)

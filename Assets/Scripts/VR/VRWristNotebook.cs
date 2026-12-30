@@ -1,3 +1,4 @@
+using Bai25.Audio;
 using Bai25.Lab;
 using TMPro;
 using UnityEngine;
@@ -19,6 +20,7 @@ namespace Bai25.VR
         private Canvas _menuCanvas;
         private TMP_Text _menuPhaseText;
         private TMP_Text _menuBodyText;
+        private TMP_Text _bgmBtnLabel;
 
         // Minimal contextual floating tooltip over hovered objects
         private Canvas _tooltipCanvas;
@@ -41,11 +43,26 @@ namespace Bai25.VR
             BuildFloatingTooltip();
 
             if (_props != null) _props.PropFeedback += ShowToast;
+            LabAmbientAudio.BgmChanged += OnBgmChanged;
         }
 
         private void OnDestroy()
         {
             if (_props != null) _props.PropFeedback -= ShowToast;
+            LabAmbientAudio.BgmChanged -= OnBgmChanged;
+        }
+
+        private void OnBgmChanged()
+        {
+            RefreshBgmLabel();
+            if (!HasDialog)
+                ShowToast(LabAmbientAudio.IsBgmEnabled ? "Nhạc nền: Đã bật (B)" : "Nhạc nền: Đã tắt (B)", 1.8f);
+        }
+
+        private void RefreshBgmLabel()
+        {
+            if (_bgmBtnLabel != null)
+                _bgmBtnLabel.text = LabAmbientAudio.IsBgmEnabled ? "Nhạc nền: Bật" : "Nhạc nền: Tắt";
         }
 
         public void ShowContextualTooltip(Vector3 worldPos, string text)
@@ -126,16 +143,17 @@ namespace Bai25.VR
 
         private void RefreshMenuContent()
         {
+            RefreshBgmLabel();
             if (_menuPhaseText == null || _menuBodyText == null || _props == null) return;
             _menuPhaseText.text = $"BÀI 25   ·   {_bench.Lesson.RecordedValues.Count}/10 số đo   ·   {_props.DiscoveredCount}/{VRClassroomProps.TotalDiscoverableProps} đồ vật";
 #if UNITY_EDITOR
             if (Bai25.Player.LabPlatform.UseDeviceSimulator && !_rig.IsRealHeadsetActive)
             {
-                _menuBodyText.text = "1 tay trái · 2 tay phải · 3 cả người · WASD để đi.\nRê chuột để xoay, giữ chuột phải để dịch chuyển tay.\nTay phải: nhấp để dùng, G để cầm, E để xem, R để đảo cực.";
+                _menuBodyText.text = "1 tay trái · 2 tay phải · 3 cả người · WASD để đi.\nRê chuột để xoay, giữ chuột phải để dịch chuyển tay.\nTay phải: nhấp dùng, G cầm, E xem, R đảo cực · B nhạc nền · M tắt tiếng.";
                 return;
             }
 #endif
-            _menuBodyText.text = "Trigger để dùng hoặc viết phấn. Grip để cầm và thả.\nA để xem dụng cụ hoặc hướng dẫn trên bảng đen.\nB để đảo cực đồng hồ. Cần trái để đi, cần phải để xoay.";
+            _menuBodyText.text = "Trigger để dùng hoặc viết phấn. Grip để cầm và thả.\nA để xem dụng cụ hoặc hướng dẫn. B để đảo cực đồng hồ.\nCần trái để đi, cần phải để xoay · Bàn phím: B nhạc nền, M tắt tiếng.";
         }
 
         private void BuildOptionalQuickMenu()
@@ -145,33 +163,42 @@ namespace Bai25.VR
             _menuCanvas.renderMode = RenderMode.WorldSpace;
             _menuCanvas.worldCamera = _rig != null ? _rig.RigCamera : Camera.main;
             RectTransform rt = go.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(600f, 270f);
+            rt.sizeDelta = new Vector2(640f, 270f);
 
             CreateBg(go.transform, new Color(0.08f, 0.14f, 0.18f, 0.90f));
             _menuPhaseText = CreateTxt("Phase", go.transform, string.Empty, 19,
                 new Color(0.98f, 0.88f, 0.48f), TextAlignmentOptions.Center,
-                new Vector2(0.05f, 0.75f), new Vector2(0.95f, 0.93f), true);
-            _menuBodyText = CreateTxt("Body", go.transform, string.Empty, 16,
+                new Vector2(0.04f, 0.75f), new Vector2(0.96f, 0.93f), true);
+            _menuBodyText = CreateTxt("Body", go.transform, string.Empty, 15,
                 Color.white, TextAlignmentOptions.Center,
-                new Vector2(0.06f, 0.34f), new Vector2(0.94f, 0.72f), false);
+                new Vector2(0.05f, 0.34f), new Vector2(0.95f, 0.72f), false);
 
             CreateBtn("OpenReportBtn", go.transform, "Phiếu kết quả", new Color(0.18f, 0.58f, 0.38f, 1f),
-                new Vector2(0.06f, 0.09f), new Vector2(0.36f, 0.28f), 15, () =>
+                new Vector2(0.04f, 0.09f), new Vector2(0.28f, 0.28f), 14, () =>
                 {
                     _menuCanvas.gameObject.SetActive(false);
                     _hudAdapter?.OpenReport();
                 });
 
-            CreateBtn("HudBtn", go.transform, "Đưa bảng lại gần", new Color(0.20f, 0.46f, 0.66f, 1f),
-                new Vector2(0.38f, 0.09f), new Vector2(0.68f, 0.28f), 15, () =>
+            CreateBtn("HudBtn", go.transform, "Đưa bảng gần", new Color(0.20f, 0.46f, 0.66f, 1f),
+                new Vector2(0.295f, 0.09f), new Vector2(0.535f, 0.28f), 14, () =>
                 {
                     _menuCanvas.gameObject.SetActive(false);
                     if (_hudAdapter != null && _rig.RigCamera != null)
                         _hudAdapter.ToggleOrRecenter(_rig.RigCamera.transform);
                 });
 
+            Button bgmBtn = CreateBtn("BgmToggleBtn", go.transform, "Nhạc nền: Bật", new Color(0.54f, 0.40f, 0.20f, 1f),
+                new Vector2(0.55f, 0.09f), new Vector2(0.79f, 0.28f), 14, () =>
+                {
+                    LabAmbientAudio.ToggleBgm();
+                    RefreshBgmLabel();
+                });
+            _bgmBtnLabel = bgmBtn.GetComponentInChildren<TMP_Text>();
+            RefreshBgmLabel();
+
             CreateBtn("CloseBtn", go.transform, "Đóng", new Color(0.42f, 0.44f, 0.48f, 1f),
-                new Vector2(0.70f, 0.09f), new Vector2(0.94f, 0.28f), 15, () => _menuCanvas.gameObject.SetActive(false));
+                new Vector2(0.805f, 0.09f), new Vector2(0.96f, 0.28f), 14, () => _menuCanvas.gameObject.SetActive(false));
 
             go.SetActive(false);
         }
